@@ -228,6 +228,12 @@ def infer_year_from_workbook(wb):
         for row in ws.iter_rows(min_row=1, max_row=3, values_only=True):
             for val in row:
                 if val:
+                    # A cell formatted as an Excel Date (not typed as free text) comes
+                    # back from openpyxl as a real datetime — str(val) then renders as
+                    # ISO "2026-05-10 00:00:00", which the '.'/'/' -anchored regex below
+                    # never matches, silently excluding it from year inference.
+                    if isinstance(val, datetime):
+                        years.append(val.year); continue
                     m = re.search(r'[./](\d{4})', str(val))
                     if m: years.append(int(m.group(1)))
     if years:
@@ -235,6 +241,14 @@ def infer_year_from_workbook(wb):
     return datetime.now().year
 
 def parse_date(s, year=None):
+    # A date-formatted Excel cell (as opposed to a free-text "10.05.2026" cell) is
+    # handed to us by openpyxl as an actual datetime object, not a string. Without this
+    # check, str(s) renders as ISO "2026-05-10 00:00:00" (dashes, year-first), which
+    # never matches either regex below — the whole date-block would be silently
+    # skipped as unparseable, discarding all of its tutors/sessions/students with no
+    # error and no visible symptom other than a suspiciously-empty report.
+    if isinstance(s, datetime):
+        return datetime(s.year, s.month, s.day)
     s = str(s).strip()
     m = re.search(r'(\d{1,2})[./](\d{1,2})[./](\d{4})', s)
     if m: return datetime(int(m.group(3)), int(m.group(2)), int(m.group(1)))
@@ -293,14 +307,21 @@ def parse_slots(ws, col, start_row, first_time='', first_subject=None, strip_sys
                 lbl = detect_subject_label(vs)
                 if lbl: current_s = lbl  # subject propagates to subsequent rows
         else:
-            if len(vs) > 50: continue
-            name = clean_student_name(vs)
-            # "לא נכנס/ה למערכת" / "לא הצלחתי להכניס" etc.
-            # Name can appear before OR after the note, so scan all split segments.
+            # "לא נכנס/ה למערכת" / "לא הצלחתי להכניס" etc. — checked BEFORE the
+            # length gate below: a real name plus this note easily runs past 50
+            # chars (e.g. full name + a short explanation), and this note is
+            # meaningful signal that must reach the report as a 'להזין למערכת'
+            # warning, not noise the length gate is meant to filter out. Name
+            # can appear before OR after the note, so scan all split segments.
             if _NOT_IN_SYS_RE.search(vs):
                 parts = _NOT_IN_SYS_RE.split(vs)
                 extracted = max((clean_student_name(p) for p in parts), key=len, default='')
-                if extracted and current_t:
+                # A genuine name is short; if the longest cleaned segment is
+                # still long after the split, the cell is more likely a
+                # paragraph of unrelated notes that happens to contain this
+                # phrase — treat it as unparseable noise instead of risking a
+                # bogus "student" entry in the report.
+                if extracted and len(extracted) <= 50 and current_t:
                     if current_t not in slots:
                         slots[current_t] = {'students': {}, 'subject': current_s}
                     if strip_sys_note:
@@ -313,6 +334,8 @@ def parse_slots(ws, col, start_row, first_time='', first_subject=None, strip_sys
                         # darush: flag explicitly so the diff shows 'להזין למערכת'
                         slots[current_t]['students'][extracted] = 'לא מתעדכן'
                 continue
+            if len(vs) > 50: continue
+            name = clean_student_name(vs)
             # Skip: strikethrough text — student notified absence in advance
             if cell.font and getattr(cell.font, 'strike', False):
                 continue
@@ -429,13 +452,18 @@ def run_comparison(wb1, wb2):
 
     for i, sc in enumerate(date_list):
         ec = date_list[i+1] if i+1 < len(date_list) else ws1.max_column + 1
-        date_obj = parse_date(str(date_cols[sc]), year)
+        date_obj = parse_date(date_cols[sc], year)
         if not date_obj: continue
         all_darush_dates.append(date_obj)
         for col in range(sc, ec):
             tv = ws1.cell(2, col).value
             if not tv: continue
             tf = norm(tv)
+            # A cell containing only whitespace (e.g. "   ") is truthy and passes the
+            # `not tv` check above, but norm() collapses it down to '' — tf.split()[0]
+            # would then crash with IndexError on an empty list. The yitzua side already
+            # guards against this correctly (it strips before checking); mirror that here.
+            if not tf: continue
             t1 = tf.split()[0]
             # Two DIFFERENT tutors sharing the same first name would otherwise silently
             # merge into one tutor_full_map entry (and their sessions/students would be
@@ -590,6 +618,16 @@ def run_comparison(wb1, wb2):
         key = resolved_key[i]
         if key is None:
             continue
+        # Use the RESOLVED darush tutor's full name, not sy['tutor'] (computed at
+        # parse time from yitzua's own raw canon). The two differ exactly when this
+        # session was matched via the fuzzy tutor-name substring fallback (Pass 2) —
+        # e.g. yitzua canon "דקל" resolving to darush tutor "דקלה כהן": sy['tutor'] was
+        # set to tutor_full_map.get('דקל', 'דקל') == 'דקל' (a raw substring, absent from
+        # tutor_full_map), while build_report groups/renders rows strictly by
+        # `all_tutors_full = sorted(set(tutor_full_map.values()))`. Without this fix,
+        # every diff from such a session is silently missing from the Excel output —
+        # the raw canon 'דקל' never matches any tutor row, so the diffs are dropped.
+        tutor_disp = tutor_full_map.get(key[1], sy['tutor'])
         d_sts = darush[key]
         y_sts = sy['students']
         md, my = set(), set()
@@ -600,7 +638,7 @@ def run_comparison(wb1, wb2):
                     md.add(dn); my.add(yn)
                     # Student absent in yitzua but marked present in darush → needs correction
                     if y_sts[yn] == 'לא הגיע' and d_sts.get(dn) == 'הגיע':
-                        differences.append({'tutor': sy['tutor'], 'date': sy['date'], 'time': sy['time'],
+                        differences.append({'tutor': tutor_disp, 'date': sy['date'], 'time': sy['time'],
                                              'type': 'לסמן באדום', 'student': dn,
                                              'attendance': None,
                                              'subject': sy['subject'], 'location': sy['location']})
@@ -621,20 +659,20 @@ def run_comparison(wb1, wb2):
                 dn = cands[0]
                 md.add(dn); my.add(yn)
                 if y_sts[yn] == 'לא הגיע' and d_sts.get(dn) == 'הגיע':
-                    differences.append({'tutor': sy['tutor'], 'date': sy['date'], 'time': sy['time'],
+                    differences.append({'tutor': tutor_disp, 'date': sy['date'], 'time': sy['time'],
                                          'type': 'לסמן באדום', 'student': dn,
                                          'attendance': None,
                                          'subject': sy['subject'], 'location': sy['location']})
         for yn in y_sts:
             if yn not in my and not is_junk(yn):
-                differences.append({'tutor': sy['tutor'], 'date': sy['date'], 'time': sy['time'],
+                differences.append({'tutor': tutor_disp, 'date': sy['date'], 'time': sy['time'],
                                      'type': 'להוסיף', 'student': yn,
                                      'attendance': y_sts[yn],
                                      'subject': sy['subject'], 'location': sy['location']})
         for dn in d_sts:
             if dn not in md and not is_junk(dn):
                 gap_type = 'לא מתעדכן' if d_sts[dn] == 'לא מתעדכן' else 'להסיר'
-                differences.append({'tutor': sy['tutor'], 'date': sy['date'], 'time': sy['time'],
+                differences.append({'tutor': tutor_disp, 'date': sy['date'], 'time': sy['time'],
                                      'type': gap_type, 'student': dn,
                                      'attendance': None,
                                      'subject': sy['subject'], 'location': sy['location']})
@@ -671,9 +709,17 @@ def run_comparison(wb1, wb2):
     # ── Date range ──
     all_dates = [d['date'] for d in differences if d['date']]
     if not all_dates: all_dates = all_darush_dates
-    date_from = min(all_dates).strftime('%d.%m.%Y')
-    date_to   = max(all_dates).strftime('%d.%m.%Y')
-    date_range_str = f"{date_from} — {date_to}"
+    # Both sources can be empty simultaneously — a darush file with zero parseable
+    # dated columns (blank file, or every header malformed/unparseable) produces zero
+    # diffs AND zero all_darush_dates, regardless of wb2's contents. min()/max() on an
+    # empty sequence would raise ValueError and crash the whole run; fall back to a
+    # placeholder string instead of a hard crash — there is no real date range to show.
+    if not all_dates:
+        date_range_str = 'אין נתונים'
+    else:
+        date_from = min(all_dates).strftime('%d.%m.%Y')
+        date_to   = max(all_dates).strftime('%d.%m.%Y')
+        date_range_str = f"{date_from} — {date_to}"
 
     return differences, tutor_full_map, date_range_str, empty_sessions, missing_darush_sessions
 

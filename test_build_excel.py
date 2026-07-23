@@ -7,7 +7,7 @@ Run with:  python3 -m unittest test_build_excel.py -v
 """
 
 import unittest
-from datetime import time as dt_time
+from datetime import datetime, time as dt_time
 
 from openpyxl import Workbook
 from openpyxl.styles import PatternFill, Font
@@ -410,6 +410,31 @@ class TestNotInSystem(unittest.TestCase):
         self.assertEqual(len(adds), 1)
         self.assertEqual(adds[0]['student'], 'עומר לוי')
 
+    def test_long_combined_name_and_note_is_not_silently_dropped(self):
+        # Real reported gap: parse_slots' len(vs) > 50 noise filter used to run
+        # BEFORE the not-in-system check, so a cell combining a student's name
+        # with an explanatory note — easily over 50 chars together, even
+        # though it's a completely ordinary "name + short note" cell — was
+        # silently discarded before ever reaching the not-in-system handling.
+        # The student's status never reached the report at all: no gap, no
+        # warning, nothing. Fixed by checking the not-in-system pattern first.
+        cell_text = ('עומר לוי כהן ישראלי - התלמיד לא נכנס למערכת '
+                     'בגלל תקלה טכנית בבית הספר')
+        self.assertGreater(len(cell_text), 50, 'fixture must exercise the >50 branch')
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'יניב כהן',
+             'rows': [('T', '16:00'), ('S', 'מיכל דגן'), ('S', cell_text)]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - גאולים',
+             'rows': [('T', '16:00'), ('S', 'מיכל דגן')]},
+        ]}])
+        diffs, *_ = be.run_comparison(wb1, wb2)
+        not_sys = by_type(diffs, 'לא מתעדכן')
+        self.assertEqual(len(not_sys), 1,
+                          'the not-in-system note must still reach the report, not vanish silently')
+        self.assertIn('עומר', not_sys[0]['student'])
+
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Decision #1 — collision between two tutors sharing a first name
@@ -674,6 +699,454 @@ class TestStress(unittest.TestCase):
             key = (d['tutor'], d['date'], d['time'], d['type'], d['student'])
             self.assertNotIn(key, seen, f'duplicate diff detected: {key}')
             seen.add(key)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Third fresh-eyes pass — empty / malformed inputs that used to crash run_comparison
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class TestEmptyAndMalformedInputs(unittest.TestCase):
+    def test_completely_empty_workbooks_do_not_crash(self):
+        # wb1: brand-new workbook, zero data rows anywhere. wb2: zero sheets at all.
+        # Previously: differences==[] AND all_darush_dates==[] simultaneously ->
+        # min()/max() on an empty list raised ValueError and crashed the whole run.
+        wb1 = Workbook()
+        wb2 = Workbook()
+        wb2.remove(wb2.active)
+        diffs, tfm, drange, empty, missing = be.run_comparison(wb1, wb2)
+        self.assertEqual(diffs, [])
+        self.assertEqual(tfm, {})
+        self.assertEqual(empty, [])
+        self.assertEqual(missing, [])
+        self.assertEqual(drange, 'אין נתונים')
+
+    def test_all_darush_headers_unparseable_falls_back_gracefully(self):
+        # Every date-header cell in darush is garbage text -> zero dated columns get
+        # parsed at all, so all_darush_dates is empty too. Must not crash even though
+        # wb2 has perfectly valid data (which never gets compared, since there is no
+        # darush date to anchor it to).
+        wb1 = make_darush_wb([
+            {'date': 'TBD', 'tutor': 'יניב כהן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - זום',
+             'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+        ]}])
+        diffs, tfm, drange, empty, missing = be.run_comparison(wb1, wb2)
+        self.assertEqual(diffs, [])
+        self.assertEqual(tfm, {})
+        self.assertEqual(drange, 'אין נתונים')
+
+    def test_darush_date_header_as_native_datetime_object(self):
+        # A cell genuinely formatted as an Excel Date (not typed as free text) comes
+        # back from openpyxl as an actual datetime.datetime object, not a string like
+        # "10.05.2026". str(datetime(...)) renders as ISO "2026-05-10 00:00:00", which
+        # never matches parse_date's '.'/'/'-anchored regexes -> the ENTIRE date-block
+        # (tutor, sessions, students) used to vanish silently, with no error at all.
+        wb1 = make_darush_wb([
+            {'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'עידו ברק')]},
+        ])
+        wb1.active.cell(1, 1, datetime(2026, 5, 10))   # real date object, not text
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - גאולים',
+             'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+        ]}])
+        diffs, tfm, drange, empty, missing = be.run_comparison(wb1, wb2)
+        self.assertEqual(tfm, {'יניב': 'יניב כהן'})
+        rems = by_type(diffs, 'להסיר')
+        self.assertEqual([d['student'] for d in rems], ['עידו ברק'])
+        self.assertIn('2026', drange)
+
+    def test_yitzua_row3_seed_as_native_time_object(self):
+        # Same underlying idea as above, but for the yitzua per-column time/subject
+        # seed cell (row 3): a real dt_time object rather than a "16:00" string.
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'יניב כהן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - זום',
+             'row3': dt_time(16, 0), 'rows': [('S', 'דני לוי')]},
+        ]}])
+        diffs, *_ = be.run_comparison(wb1, wb2)
+        self.assertEqual(diffs, [])
+
+    def test_whitespace_only_tutor_cell_does_not_crash(self):
+        # A darush tutor cell containing only spaces (looks blank in Excel, e.g. a
+        # stray keystroke) is truthy and passed the old `if not tv: continue` guard,
+        # but norm() collapses it to '' and tf.split()[0] raised IndexError. The
+        # yitzua side already strips before checking truthiness and was never at risk.
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': '   ',
+             'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+        ])
+        wb2 = make_yitzua_wb([])
+        diffs, tfm, drange, empty, missing = be.run_comparison(wb1, wb2)   # must not raise
+        self.assertEqual(tfm, {})
+        self.assertEqual(diffs, [])
+
+    def test_build_report_on_fully_empty_comparison_does_not_crash(self):
+        # End-to-end: the 'אין נתונים' fallback must flow all the way through the
+        # Excel builder too, not just run_comparison's return value.
+        import os, tempfile
+        out_path = os.path.join(tempfile.mkdtemp(), 'out.xlsx')
+        be.build_report([], {}, 'אין נתונים', out_path, [], [])
+        self.assertTrue(os.path.exists(out_path))
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Fuzzy tutor-name substring match — diff attribution to the RESOLVED darush tutor
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class TestFuzzyTutorNameAttribution(unittest.TestCase):
+    # Root cause: sy['tutor'] is computed once at yitzua-parse time from yitzua's OWN
+    # raw canon (e.g. "דקל"), before Pass 2 resolves which darush tutor it actually
+    # matches (e.g. "דקלה" via the substring fallback). build_report groups/renders
+    # rows strictly by tutor_full_map's full names, so any diff still carrying the raw,
+    # unresolved canon as its 'tutor' value was silently absent from the whole report.
+
+    def test_diff_tutor_field_uses_resolved_full_name_not_raw_canon(self):
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'דקלה כהן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'דקל - זום',
+             'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'תמר אזולאי')]},
+        ]}])
+        diffs, tfm, *_ = be.run_comparison(wb1, wb2)
+        adds = by_type(diffs, 'להוסיף')
+        self.assertEqual(len(adds), 1)
+        self.assertEqual(adds[0]['tutor'], 'דקלה כהן')
+        # The bug's actual symptom: the diff's tutor must be a value build_report can
+        # actually find a row for — i.e. a member of tutor_full_map's own values.
+        self.assertIn(adds[0]['tutor'], set(tfm.values()))
+
+    def test_diff_tutor_field_correct_for_remove_type_too(self):
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'דקלה כהן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'עידו ברק')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'דקל - זום',
+             'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+        ]}])
+        diffs, tfm, *_ = be.run_comparison(wb1, wb2)
+        rems = by_type(diffs, 'להסיר')
+        self.assertEqual(len(rems), 1)
+        self.assertEqual(rems[0]['tutor'], 'דקלה כהן')
+
+    def test_diff_tutor_field_correct_for_mark_red_type_too(self):
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'דקלה כהן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי', GREEN)]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'דקל - זום',
+             'rows': [('T', '16:00'), ('S', 'דני לוי', RED)]},
+        ]}])
+        diffs, tfm, *_ = be.run_comparison(wb1, wb2)
+        marks = by_type(diffs, 'לסמן באדום')
+        self.assertEqual(len(marks), 1)
+        self.assertEqual(marks[0]['tutor'], 'דקלה כהן')
+
+    def test_fuzzy_time_match_tutor_field_was_already_correct(self):
+        # Sanity check that the fix didn't change behavior for the OTHER fuzzy path
+        # (±30 min fuzzy time with an EXACT canon match), which was never buggy since
+        # sy['canon'] there always equals the resolved darush key's canon exactly.
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'יניב כהן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'עידו ברק')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - זום',
+             'rows': [('T', '16:20'), ('S', 'דני לוי')]},
+        ]}])
+        diffs, tfm, *_ = be.run_comparison(wb1, wb2)
+        rems = by_type(diffs, 'להסיר')
+        self.assertEqual(rems[0]['tutor'], 'יניב כהן')
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# extract_location / find_known_location — SKILL.md documents these but the test
+# suite had ZERO coverage of them before this pass.
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class TestLocationExtraction(unittest.TestCase):
+    def test_realistic_tutor_dash_location_plus_note(self):
+        # The realistic real-file shape: "tutor - location note", which is what
+        # extract_location's docstring/design actually targets.
+        self.assertEqual(be.extract_location('יניב - ירקון התבטל מחלה'), 'ירקון')
+
+    def test_location_only_text_with_no_tutor_name_is_not_guessed(self):
+        # SKILL.md's own worked example text ("ירקון התבטל מחלה", no dash, no tutor
+        # name at all) currently returns None, NOT 'ירקון': Strategy 3 always treats
+        # the FIRST word as "the tutor's name" and skips it when searching for a
+        # location — by design, since 'מתן' is both a real branch AND a plausible
+        # real tutor first name, and blindly checking word[0] would misattribute a
+        # tutor's own name as a branch in that case. Documented here as the actual,
+        # deliberately-conservative behavior (see SKILL.md correction in this pass).
+        self.assertIsNone(be.extract_location('ירקון התבטל מחלה'))
+
+    def test_dash_glued_location_with_non_location_second_word(self):
+        self.assertIsNone(be.extract_location('זום-סמרה'))   # סמرה is a name, not a branch
+
+    def test_multiline_multiple_locations_first_one_wins(self):
+        self.assertEqual(be.extract_location('אדיר\nתל מונד +\n ניצני עוז'), 'תל מונד')
+
+    def test_substitute_teacher_prefix_location_extracted_from_remainder(self):
+        self.assertEqual(be.extract_location('דנה מחליפה את יניב - גאולים'), 'גאולים')
+
+    def test_location_alias_normalization(self):
+        self.assertEqual(be.extract_location('יניב - שרונה'), 'כפר יונה')
+        self.assertEqual(be.extract_location('יניב - עמיאסף'), 'עמי אסף')
+        self.assertEqual(be.extract_location('יניב - ניצני'), 'ניצני עוז')
+
+    def test_multiword_location_preferred_over_single_word_prefix_collision(self):
+        # "צור יצחק" must win as a whole, not get confused with "צורן" (different
+        # branch) or truncated down to just "צור".
+        self.assertEqual(be.extract_location('יניב - צור יצחק'), 'צור יצחק')
+        self.assertEqual(be.extract_location('יניב - צורן'), 'צורן')
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# tutor_canon "מחליפ/ה את X" (substitute teacher) — end-to-end, previously untested
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class TestSubstituteTeacherCanon(unittest.TestCase):
+    def test_substitute_session_attributed_to_original_tutor_not_the_substitute(self):
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'יניב כהן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'דנה מחליפה את יניב - גאולים',
+             'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+        ]}])
+        diffs, tfm, *_ = be.run_comparison(wb1, wb2)
+        self.assertEqual(diffs, [])
+        # Only the ORIGINAL tutor ('יניב') should exist anywhere — the substitute
+        # ('דנה') never gets her own tutor_full_map entry or report row, by design
+        # (darush tracks students by original-tutor slot regardless of who subs in).
+        self.assertEqual(tfm, {'יניב': 'יניב כהן'})
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# is_junk — SKILL.md documents the '=counta(...)' formula example but it had zero
+# direct or end-to-end test coverage before this pass.
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class TestIsJunk(unittest.TestCase):
+    def test_formula_artifact_is_junk(self):
+        self.assertTrue(be.is_junk('=COUNTA(B2:B10)'))
+
+    def test_bare_time_value_is_junk(self):
+        self.assertTrue(be.is_junk('16:00'))
+
+    def test_bare_location_name_is_junk(self):
+        self.assertTrue(be.is_junk('זום'))
+
+    def test_real_student_name_is_not_junk(self):
+        self.assertFalse(be.is_junk('דני לוי'))
+
+    def test_empty_and_none_are_junk(self):
+        self.assertTrue(be.is_junk(''))
+        self.assertTrue(be.is_junk(None))
+
+    def test_formula_artifact_in_yitzua_produces_no_diff_end_to_end(self):
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'יניב כהן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - זום',
+             'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', '=COUNTA(B2:B10)')]},
+        ]}])
+        diffs, *_ = be.run_comparison(wb1, wb2)
+        self.assertEqual(diffs, [])
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Attendance-merge determinism: duplicate students within one column / across
+# merged yitzua columns for the same actual session
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class TestDuplicateStudentsAndMergeDeterminism(unittest.TestCase):
+    def test_duplicate_student_within_same_darush_column_last_row_wins(self):
+        # Same student typed twice in ONE darush column (data-entry mistake), with
+        # different attendance colors. Must not crash; the later row deterministically
+        # wins (plain dict semantics), consistent with row processing order.
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'יניב כהן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי', GREEN), ('S', 'דני לוי', RED)]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - זום',
+             'rows': [('T', '16:00'), ('S', 'דני לוי', RED)]},
+        ]}])
+        diffs, *_ = be.run_comparison(wb1, wb2)   # must not raise
+        # darush's last (red) attendance matches yitzua's red -> no 'לסמן באדום'
+        self.assertEqual(diffs, [])
+
+    def test_yitzua_merged_columns_conflicting_attendance_last_column_wins(self):
+        # Same student in TWO yitzua columns that merge into the same (date, canon,
+        # time) session, with conflicting attendance colors. Documents the current
+        # deterministic (column-processing-order) resolution — not a crash, not a
+        # random result.
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'יניב כהן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי', GREEN)]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - זום',
+             'rows': [('T', '16:00'), ('S', 'דני לוי', GREEN)]},
+            {'tutor_loc': 'יניב - זום',
+             'rows': [('T', '16:00'), ('S', 'דני לוי', RED)]},   # same session, later column
+        ]}])
+        diffs, *_ = be.run_comparison(wb1, wb2)
+        marks = by_type(diffs, 'לסמן באדום')
+        self.assertEqual(len(marks), 1)   # the later (red) column's status won the merge
+
+    def test_yitzua_merge_backfills_location_from_later_column(self):
+        # First column of the merge has no location info at all; the second (merged
+        # into the same session) does. The merged session's location must not be lost.
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'יניב כהן',
+             'rows': [('T', '16:00'), ('S', 'אורי כץ')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב',   # no dash/location
+             'rows': [('T', '16:00'), ('S', 'אורי כץ')]},
+            {'tutor_loc': 'יניב - גאולים',
+             'rows': [('T', '16:00'), ('S', 'תמר אזולאי')]},   # extra student forces a diff
+        ]}])
+        diffs, *_ = be.run_comparison(wb1, wb2)
+        adds = by_type(diffs, 'להוסיף')
+        self.assertEqual(len(adds), 1)
+        self.assertEqual(adds[0]['location'], 'גאולים')
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Combinations of already-fixed features that neither prior pass tested together
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class TestFeatureCombinations(unittest.TestCase):
+    def test_single_yitzua_sheet_spanning_year_boundary(self):
+        # The existing year-boundary regression test uses TWO separate week-sheets
+        # (one per year). Here both dates live in day-header columns of the SAME
+        # sheet, which exercises the (date, canon, time) keying and year-inference
+        # dedup logic together within a single sheet's day_cols dict.
+        wb1 = make_darush_wb([
+            {'date': '29.12.2025', 'tutor': 'יניב כהן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+            {'date': '05.01.2026', 'tutor': 'יניב כהן',
+             'rows': [('T', '16:00'), ('S', 'תמר אזולאי')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע_חוצה', 'columns': [
+            {'day_header': 'יום שני 29.12.2025', 'tutor_loc': 'יניב - זום',
+             'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+            {'day_header': 'יום שני 05.01.2026', 'tutor_loc': 'יניב - זום',
+             'rows': [('T', '16:00'), ('S', 'תמר אזולאי')]},
+        ]}])
+        diffs, tfm, drange, empty, missing = be.run_comparison(wb1, wb2)
+        self.assertEqual(diffs, [])
+        self.assertIn('2025', drange)
+        self.assertIn('2026', drange)
+
+    def test_empty_session_and_missing_darush_session_coexist_for_same_tutor_day(self):
+        # Same tutor, same date: one yitzua column is genuinely empty (-> reported in
+        # empty_sessions) while a SEPARATE column at a different time has real
+        # students darush has no session for at all (-> missing_darush_sessions).
+        # Neither must suppress or interfere with the other.
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'רות אבן',
+             'rows': [('T', '16:00'), ('S', 'אבי כרמל')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'רות - זום',
+             'rows': [('T', '16:00')]},   # empty column, same time as darush
+            {'tutor_loc': 'רות - זום',
+             'rows': [('T', '19:00'), ('S', 'בר זהבי')]},   # different time, no darush counterpart
+        ]}])
+        diffs, tfm, drange, empty, missing = be.run_comparison(wb1, wb2)
+        self.assertEqual(diffs, [])
+        self.assertEqual(len(empty), 1)
+        self.assertEqual(empty[0]['canon'], 'רות')
+        self.assertEqual(len(missing), 1)
+        self.assertEqual(missing[0]['time'], '19:00')
+
+    def test_single_character_tutor_first_name_end_to_end(self):
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'א לוי',
+             'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'א - זום',
+             'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+        ]}])
+        diffs, tfm, *_ = be.run_comparison(wb1, wb2)   # must not raise
+        self.assertEqual(diffs, [])
+        self.assertEqual(tfm, {'א': 'א לוי'})
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Stress test #2: forces the O(darush) fuzzy-matching fallback branch to actually
+# execute at scale. The original stress test's yitzua times always exactly match
+# darush's, so Pass 1 (exact match) claims every session and the fuzzy code in Pass
+# 2 (which scans the whole darush dict per unresolved session) never runs at all —
+# this is the realistic worst case for that branch's performance.
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class TestStressFuzzyPath(unittest.TestCase):
+    def test_large_workbook_with_all_sessions_forced_through_fuzzy_time_match(self):
+        import time as _time
+
+        n_tutors = 80
+        n_dates = 6
+        n_students = 3
+
+        FIRST_NAMES = ['דני', 'נועה', 'עידו', 'תמר', 'אורי', 'מאיה']
+        LAST_NAMES = ['לוי', 'כהן', 'ברק', 'אזולאי', 'דגן', 'שני']
+
+        def student_name(ti, di, si):
+            idx = (ti * 97 + di * 13 + si * 3) % (len(FIRST_NAMES) * len(LAST_NAMES))
+            first = FIRST_NAMES[idx % len(FIRST_NAMES)]
+            last = LAST_NAMES[(idx // len(FIRST_NAMES)) % len(LAST_NAMES)]
+            return f'{first} {last}'
+
+        dates = [f'{10+d:02d}.05.2026' for d in range(n_dates)]
+        darush_cols = []
+        yitzua_cols = []
+        for di, date in enumerate(dates):
+            for ti in range(n_tutors):
+                tutor_full = f'מורה{ti:03d} כהן'
+                students = [student_name(ti, di, si) for si in range(n_students)]
+                darush_cols.append({
+                    'date': date if ti == 0 else None,
+                    'tutor': tutor_full,
+                    'rows': [('T', '16:00')] + [('S', s) for s in students],
+                })
+                # yitzua time is offset by 15 min -> exact-match (Pass 1) always
+                # fails, forcing EVERY session through the fuzzy-time O(darush) scan.
+                yitzua_cols.append({
+                    'day_header': f'יום ראשון {date}' if ti == 0 else None,
+                    'tutor_loc': f'מורה{ti:03d} - זום',
+                    'rows': [('T', '16:15')] + [('S', s) for s in students],
+                })
+
+        wb1 = make_darush_wb(darush_cols)
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': yitzua_cols}])
+
+        started = _time.time()
+        diffs, tfm, drange, empty, missing = be.run_comparison(wb1, wb2)
+        elapsed = _time.time() - started
+
+        self.assertLess(elapsed, 30,
+                         'fuzzy-time fallback path took unreasonably long at scale')
+        self.assertEqual(diffs, [])   # rosters match exactly, only the time is fuzzy
+        self.assertEqual(missing, [])
+        self.assertEqual(len(tfm), n_tutors)
 
 
 if __name__ == '__main__':
