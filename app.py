@@ -20,13 +20,17 @@ from PyQt6.QtWidgets import (
     QPushButton, QLabel, QFrame, QDialog, QScrollArea, QStackedWidget,
     QLineEdit, QSizePolicy, QProgressBar, QGraphicsDropShadowEffect,
     QGraphicsOpacityEffect, QAbstractButton, QCalendarWidget,
+    QLayout, QStyle,
 )
 from PyQt6.QtCore import (
     Qt, QDate, QThread, pyqtSignal, QSettings, QSize, QStandardPaths,
     QVariantAnimation, QPropertyAnimation, QEasingCurve, QLocale, QTimer,
     QPoint, QEvent, QRect,
 )
-from PyQt6.QtGui import QFont, QDragEnterEvent, QDropEvent, QColor, QPainter, QShortcut, QKeySequence
+from PyQt6.QtGui import (
+    QFont, QDragEnterEvent, QDropEvent, QColor, QPainter, QShortcut, QKeySequence,
+    QLinearGradient, QPainterPath,
+)
 
 from openpyxl import load_workbook
 from build_excel import (
@@ -415,6 +419,173 @@ def _fade(widget, visible: bool, duration: int = 220, on_finished=None):
     widget._fade_anim = anim  # keep a reference alive for the duration of the animation
     anim.start()
     return anim
+
+
+# ── Flow layout ──────────────────────────────────────────────────────────────
+# Qt has no built-in flex-wrap for QHBoxLayout — this is Qt's own well-known
+# "Flow Layout" example (reused all over the Qt ecosystem for exactly this
+# problem), adapted for PyQt6. Lays children left-to-right and wraps to a new
+# row when the next child wouldn't fit at the current width, instead of
+# squeezing them or overflowing the container. Used for rows whose content is
+# data-driven and can grow arbitrarily wide (e.g. one chip per branch).
+#
+# RTL note: the app runs right-to-left (MainWindow sets LayoutDirection
+# RightToLeft), and every stock QHBoxLayout in this file mirrors automatically
+# because QBoxLayout's own geometry algorithm checks direction(). A custom
+# QLayout does not get that for free — doLayout() below computes each item's
+# rect in a plain left-to-right coordinate space and then runs it through
+# QStyle.visualRect(direction, ...), the standard Qt idiom for mirroring
+# manually-positioned geometry, so chip order and wrap direction still read
+# right-to-left like the rest of the UI instead of flipping to LTR.
+class FlowLayout(QLayout):
+    def __init__(self, parent=None, margin=0, h_spacing=8, v_spacing=8):
+        super().__init__(parent)
+        if parent is not None:
+            self.setContentsMargins(margin, margin, margin, margin)
+        self._h_space = h_spacing
+        self._v_space = v_spacing
+        self._items = []
+
+    def __del__(self):
+        item = self.takeAt(0)
+        while item is not None:
+            item = self.takeAt(0)
+
+    def addItem(self, item):
+        self._items.append(item)
+
+    def count(self):
+        return len(self._items)
+
+    def itemAt(self, index):
+        if 0 <= index < len(self._items):
+            return self._items[index]
+        return None
+
+    def takeAt(self, index):
+        if 0 <= index < len(self._items):
+            return self._items.pop(index)
+        return None
+
+    def expandingDirections(self):
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self._do_layout(QRect(0, 0, width, 0), test_only=True)
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self._do_layout(rect, test_only=False)
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def minimumSize(self):
+        size = QSize()
+        for item in self._items:
+            size = size.expandedTo(item.minimumSize())
+        left, top, right, bottom = self.getContentsMargins()
+        size += QSize(left + right, top + bottom)
+        return size
+
+    def _do_layout(self, rect, test_only):
+        left, top, right, bottom = self.getContentsMargins()
+        effective = rect.adjusted(left, top, -right, -bottom)
+        x, y = effective.x(), effective.y()
+        line_height = 0
+        direction = self.parentWidget().layoutDirection() if self.parentWidget() \
+            else Qt.LayoutDirection.LeftToRight
+
+        for item in self._items:
+            # NOTE: deliberately does NOT skip items whose widget().isVisible()
+            # is False — that reads as "not currently visible", which is also
+            # true for every child of a QStackedWidget page that simply isn't
+            # the current page yet (nothing was ever explicitly hidden). Rows
+            # built while their screen is not yet shown (e.g. _populate_preview
+            # running before _go(1) switches to it, or the page being resized
+            # while a different screen is current) would then get skipped
+            # entirely on that first layout pass — every item stuck at (0,0)
+            # and the row's computed height stuck at 0 — which can then get
+            # cached by the parent layout and never self-correct even once the
+            # page is later shown. Always lay out every item that was added;
+            # this matches Qt's own stock FlowLayout example, which has no
+            # such check either.
+            hint = item.sizeHint()
+            next_x = x + hint.width() + self._h_space
+            if next_x - self._h_space > effective.right() + 1 and line_height > 0:
+                x = effective.x()
+                y = y + line_height + self._v_space
+                next_x = x + hint.width() + self._h_space
+                line_height = 0
+
+            if not test_only:
+                item_rect = QRect(QPoint(x, y), hint)
+                item.setGeometry(QStyle.visualRect(direction, effective, item_rect))
+
+            x = next_x
+            line_height = max(line_height, hint.height())
+
+        return y + line_height - rect.y() + bottom
+
+
+class _ShimmerProgressBar(QProgressBar):
+    """QProgressBar with a soft diagonal light sweep animated across the
+    filled portion — pure custom-painted overlay (QPainter only, drawn on top
+    of the normal QSS-styled chunk in paintEvent), NOT a QGraphicsEffect, so
+    it's safe to nest under progress_panel's own _fade() QGraphicsOpacityEffect
+    (a widget can only carry one QGraphicsEffect at a time — see the note
+    above _go()). start_shimmer()/stop_shimmer() gate the animation so it
+    only runs while a comparison is actually in flight."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._shimmer_pos = -0.35
+        self._anim = QVariantAnimation(self)
+        self._anim.setStartValue(-0.35)
+        self._anim.setEndValue(1.35)
+        self._anim.setDuration(1300)
+        self._anim.setLoopCount(-1)
+        self._anim.valueChanged.connect(self._on_shimmer_tick)
+
+    def start_shimmer(self):
+        self._shimmer_pos = -0.35
+        self._anim.start()
+
+    def stop_shimmer(self):
+        self._anim.stop()
+        self.update()
+
+    def _on_shimmer_tick(self, v):
+        self._shimmer_pos = v
+        self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self._anim.state() != QVariantAnimation.State.Running:
+            return
+        frac = self.value() / max(1, self.maximum())
+        filled_w = self.width() * frac
+        if filled_w < 4:
+            return
+        band = max(24, filled_w * 0.3)
+        center = self._shimmer_pos * (filled_w + band)
+        left = center - band / 2
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        clip = QPainterPath()
+        radius = self.height() / 2
+        clip.addRoundedRect(0, 0, filled_w, self.height(), radius, radius)
+        painter.setClipPath(clip)
+        grad = QLinearGradient(left, 0, left + band, 0)
+        grad.setColorAt(0.0, QColor(255, 255, 255, 0))
+        grad.setColorAt(0.5, QColor(255, 255, 255, 110))
+        grad.setColorAt(1.0, QColor(255, 255, 255, 0))
+        painter.fillRect(0, 0, int(filled_w), self.height(), grad)
+        painter.end()
 
 
 class _HoverLiftFrame(QFrame):
@@ -1540,6 +1711,18 @@ class MainWindow(QMainWindow):
         btn.clicked.connect(on_click)
         return btn
 
+    @staticmethod
+    def _icon_badge(emoji: str, bg: str, size: int = 28, font_size: int = 14) -> QLabel:
+        """A small circular icon badge — an emoji glyph on a soft colored
+        circle, instead of a bare inline glyph — used for the leading icon on
+        banner-style elements (warnings banner, config lock notice) so they
+        read as designed rather than default-styled."""
+        badge = QLabel(emoji)
+        badge.setFixedSize(size, size)
+        badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        badge.setStyleSheet(f'background:{bg}; border-radius:{size // 2}px; font-size:{font_size}px;')
+        return badge
+
     # ── Home screen ──────────────────────────────────────────────────────────
 
     def _build_home_screen(self) -> QWidget:
@@ -1604,18 +1787,23 @@ class MainWindow(QMainWindow):
         pp_lay.setContentsMargins(20, 18, 20, 18)
         pp_lay.setSpacing(10)
 
-        self.progress_bar = QProgressBar()
+        # _ShimmerProgressBar (see class above): same value/easing behavior as
+        # a plain QProgressBar, plus a soft animated light sweep across the
+        # filled portion — started/stopped alongside the run itself (_run /
+        # _on_worker_finished / _on_error / _cancel), not tied to a
+        # QGraphicsEffect so it can't conflict with progress_panel's own fade.
+        self.progress_bar = _ShimmerProgressBar()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setTextVisible(False)
-        self.progress_bar.setFixedHeight(8)
+        self.progress_bar.setFixedHeight(10)
         self.progress_bar.setStyleSheet(f"""
             QProgressBar {{
-                background: #efe7db; border-radius: 4px; border: none;
+                background: #efe7db; border-radius: 5px; border: none;
             }}
             QProgressBar::chunk {{
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                    stop:0 {PRIMARY}, stop:1 #e09076);
-                border-radius: 4px;
+                    stop:0 {PRIMARY}, stop:0.55 #d97e5c, stop:1 #e09076);
+                border-radius: 5px;
             }}
         """)
         pp_lay.addWidget(self.progress_bar)
@@ -1625,10 +1813,17 @@ class MainWindow(QMainWindow):
         self._progress_anim.setDuration(320)
         self._progress_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
 
+        # Status text as a small centered pill (not a bare full-width line) —
+        # gives it more visual weight as it steps through stages, and pairs
+        # with a per-stage icon prefixed in _on_worker_status().
         self.status_lbl = QLabel('')
         self.status_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.status_lbl.setStyleSheet(f'color: {MUTED}; font-size: 13px; font-weight: 600; min-height: 18px; background:transparent;')
-        pp_lay.addWidget(self.status_lbl)
+        self.status_lbl.setStyleSheet(f"""
+            QLabel {{ color:{TEXT}; background:{PRIMARY_SOFT}; font-size:13px; font-weight:700;
+                border-radius:9px; padding:5px 14px; min-height:18px; }}
+        """)
+        self.status_lbl.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
+        pp_lay.addWidget(self.status_lbl, 0, Qt.AlignmentFlag.AlignCenter)
 
         self.cancel_btn = QPushButton('✕   ביטול')
         self.cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1679,15 +1874,15 @@ class MainWindow(QMainWindow):
         lay.addStretch()
         return scroll
 
-    @staticmethod
-    def _build_stepper() -> QWidget:
+    def _build_stepper(self) -> QWidget:
         w = QWidget()
         w.setStyleSheet('background:transparent;')
         row = QHBoxLayout(w)
         row.setSpacing(8)
         row.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        steps = [('1', 'העלאת קבצים', True), ('2', 'יצירת דוח', False), ('3', 'תוצאות', False)]
-        for i, (num, label, active) in enumerate(steps):
+        steps = [('1', 'העלאת קבצים'), ('2', 'יצירת דוח'), ('3', 'תוצאות')]
+        self._stepper_chips = {}   # step number -> (chip, dot, label) — restyled by _set_step()
+        for i, (num, label) in enumerate(steps):
             chip = QWidget()
             ch = QHBoxLayout(chip)
             ch.setSpacing(9)
@@ -1696,7 +1891,28 @@ class MainWindow(QMainWindow):
             dot.setFixedSize(24, 24)
             dot.setAlignment(Qt.AlignmentFlag.AlignCenter)
             dot.setFont(QFont('Rubik', 12, QFont.Weight.Bold))
-            if active:
+            t = QLabel(label)
+            ch.addWidget(dot)
+            ch.addWidget(t)
+            row.addWidget(chip)
+            self._stepper_chips[i + 1] = (chip, dot, t)
+            if i < 2:
+                line = QLabel()
+                line.setFixedSize(24, 2)
+                line.setStyleSheet('background:#e0d4c4;')
+                row.addWidget(line)
+        self._set_step(1)   # idle state — matches the pre-existing hardcoded default
+        return w
+
+    def _set_step(self, step: int):
+        """Restyle the Home-screen stepper chips so `step` (1, 2 or 3) reads as
+        the current stage. Reuses the exact active/inactive style rules
+        _build_stepper always applied to step 1 — just re-appliable to whichever
+        chip is current now. Safe to call before the stepper exists."""
+        if not hasattr(self, '_stepper_chips'):
+            return
+        for n, (chip, dot, label) in self._stepper_chips.items():
+            if n == step:
                 dot.setStyleSheet(f'background:{PRIMARY}; color:white; border-radius:12px;')
                 chip.setStyleSheet('background:#fff; border:1.5px solid #ecc9bb; border-radius:999px;')
                 txt_c = TEXT
@@ -1704,17 +1920,7 @@ class MainWindow(QMainWindow):
                 dot.setStyleSheet(f'background:#e7ddcf; color:{FAINT}; border-radius:12px;')
                 chip.setStyleSheet('background:transparent;')
                 txt_c = FAINT
-            t = QLabel(label)
-            t.setStyleSheet(f'color:{txt_c}; font-size:14px; font-weight:600; background:transparent;')
-            ch.addWidget(dot)
-            ch.addWidget(t)
-            row.addWidget(chip)
-            if i < 2:
-                line = QLabel()
-                line.setFixedSize(24, 2)
-                line.setStyleSheet('background:#e0d4c4;')
-                row.addWidget(line)
-        return w
+            label.setStyleSheet(f'color:{txt_c}; font-size:14px; font-weight:600; background:transparent;')
 
     # ── helpers ───────────────────────────────────────────────────────────────
 
@@ -1847,8 +2053,10 @@ class MainWindow(QMainWindow):
         self.build_btn.setEnabled(False)
         self._progress_anim.stop()
         self.progress_bar.setValue(0)
-        self.status_lbl.setText('מתקן קבצים…')
+        self._on_worker_status('מתקן קבצים…')
         _fade(self.progress_panel, True)
+        self.progress_bar.start_shimmer()
+        self._set_step(2)
 
         self._worker = Worker(
             self.darush_zone.file_path,
@@ -1860,9 +2068,24 @@ class MainWindow(QMainWindow):
         )
         self._worker.finished.connect(self._on_worker_finished)
         self._worker.error.connect(self._on_error)
-        self._worker.status.connect(self.status_lbl.setText)
+        self._worker.status.connect(self._on_worker_status)
         self._worker.progress.connect(self._animate_progress)
         self._worker.start()
+
+    # Small stage-appropriate icon prefixed onto Worker's status text (see
+    # Worker.run()'s status.emit() calls for the exact stage strings) — purely
+    # a display-layer touch, connected in place of a raw setText so the
+    # underlying stage strings Worker emits don't need to change.
+    _STAGE_ICONS = {
+        'מתקן קבצים…': '🛠️',
+        'טוען קבצים…': '📂',
+        'משווה…':      '🔍',
+        'בונה דוח…':   '📊',
+    }
+
+    def _on_worker_status(self, msg: str):
+        icon = self._STAGE_ICONS.get(msg, '')
+        self.status_lbl.setText(f'{icon}  {msg}' if icon else msg)
 
     def _animate_progress(self, value: int):
         """Ease the progress bar's displayed value to Worker's next staged
@@ -1887,7 +2110,9 @@ class MainWindow(QMainWindow):
                    'math','eng','mark','warnings','add','remove'} — see Worker.run()."""
         self.build_btn.setEnabled(True)
         _fade(self.progress_panel, False)
+        self.progress_bar.stop_shimmer()
         self.status_lbl.setText('')
+        self._set_step(3)   # results are in — set before the (blocking) save dialog opens
 
         # Ask where to save, with smart filename derived from the actual date range
         from PyQt6.QtWidgets import QFileDialog
@@ -1936,7 +2161,9 @@ class MainWindow(QMainWindow):
     def _on_error(self, msg: str):
         self.build_btn.setEnabled(True)
         _fade(self.progress_panel, False)
+        self.progress_bar.stop_shimmer()
         self.status_lbl.setText('')
+        self._set_step(1)
         if hasattr(self, '_worker'):
             try: shutil.rmtree(os.path.dirname(self._worker.output), ignore_errors=True)
             except Exception: pass
@@ -1955,7 +2182,9 @@ class MainWindow(QMainWindow):
             except Exception: pass
         self.build_btn.setEnabled(True)
         _fade(self.progress_panel, False)
+        self.progress_bar.stop_shimmer()
         self.status_lbl.setText('')
+        self._set_step(1)
 
     def _open_last_report(self):
         if self._last and self._last.get('output'):
@@ -1967,7 +2196,7 @@ class MainWindow(QMainWindow):
         scroll, lay = self._screen_scaffold()
 
         head_row = QHBoxLayout()
-        head_row.setSpacing(14)
+        head_row.setSpacing(8)
         title_col = QVBoxLayout()
         title_col.setSpacing(2)
         h1 = QLabel('הפערים שצריך לתקן')
@@ -1980,25 +2209,30 @@ class MainWindow(QMainWindow):
         head_row.addLayout(title_col)
         head_row.addStretch()
 
-        share_btn = QPushButton('📤   שיתוף')
-        pdf_btn   = QPushButton('📄   ייצוא PDF')
+        # Padding/gap trimmed slightly from the original (8px 16-18px, 3-space
+        # icon gap) — this row packs a fixed title plus 3 buttons and was
+        # measured to overflow the 1000px minimum window width by ~30px;
+        # fixed short content like this doesn't need a FlowLayout, just a
+        # tighter fit (see responsive-audit notes).
+        share_btn = QPushButton('📤 שיתוף')
+        pdf_btn   = QPushButton('📄 ייצוא PDF')
         for b, msg in ((share_btn, 'שיתוף הדוח יתווסף בעדכון הבא.'),
                        (pdf_btn, 'ייצוא ל-PDF יתווסף בעדכון הבא.')):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setStyleSheet(f"""
                 QPushButton {{ background:#fff; border:1px solid {BORDER}; border-radius:10px;
-                    padding:8px 16px; font-size:13px; color:{MUTED}; font-weight:600; }}
+                    padding:7px 11px; font-size:13px; color:{MUTED}; font-weight:600; }}
                 QPushButton:hover   {{ background:{CONTENT_BG}; }}
                 QPushButton:pressed {{ background:#ece2d4; }}
             """)
             b.clicked.connect(lambda _, m=msg: _alert(self, 'בקרוב', m, 'warning'))
             head_row.addWidget(b)
 
-        open_btn = QPushButton('📂   פתח ב-Excel')
+        open_btn = QPushButton('📂 פתח ב-Excel')
         open_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         open_btn.setStyleSheet(f"""
             QPushButton {{ background:{SUCCESS}; color:#1f5b39; border:none; border-radius:10px;
-                padding:8px 18px; font-size:13px; font-weight:700; }}
+                padding:7px 13px; font-size:13px; font-weight:700; }}
             QPushButton:hover   {{ background:{SUCCESS_H}; }}
             QPushButton:pressed {{ background:#4f9e6f; }}
         """)
@@ -2013,7 +2247,7 @@ class MainWindow(QMainWindow):
         self._warn_banner = QFrame()
         self._warn_banner.setObjectName('warnBanner')
         self._warn_banner.setStyleSheet(
-            f"QFrame#warnBanner{{background:{AMBER_BG}; border:1px solid {AMBER_BD}; border-radius:12px;}}")
+            f"QFrame#warnBanner{{background:{AMBER_BG}; border:1px solid {AMBER_BD}; border-radius:14px;}}")
         self._warn_lay = QVBoxLayout(self._warn_banner)
         self._warn_lay.setContentsMargins(16, 12, 16, 12)
         self._warn_lay.setSpacing(6)
@@ -2040,8 +2274,11 @@ class MainWindow(QMainWindow):
         subj_row.addStretch()
         flay.addLayout(subj_row)
 
-        self._branch_chip_row = QHBoxLayout()
-        self._branch_chip_row.setSpacing(8)
+        # FlowLayout, not QHBoxLayout: rebuilt per-comparison from whatever
+        # branches are actually present in the data (BRANCHES_ORDER currently
+        # has 13) — a plain QHBoxLayout would force the whole page wider than
+        # the window instead of wrapping to a second row.
+        self._branch_chip_row = FlowLayout(h_spacing=8, v_spacing=8)
         self._branch_chips = {}
         flay.addLayout(self._branch_chip_row)
 
@@ -2101,7 +2338,6 @@ class MainWindow(QMainWindow):
             btn.setChecked(self._filter_branch == b)
             self._branch_chip_row.addWidget(btn)
             self._branch_chips[b] = btn
-        self._branch_chip_row.addStretch()
 
     @staticmethod
     def _grouped_sessions(diffs):
@@ -2157,8 +2393,12 @@ class MainWindow(QMainWindow):
         outer.setContentsMargins(18, 16, 18, 16)
         outer.setSpacing(12)
 
-        top = QHBoxLayout()
-        top.setSpacing(10)
+        # FlowLayout, not QHBoxLayout: date/time + tutor name + branch tag +
+        # subject tag + the "סמן כטופל" button is the most tag-dense single
+        # row in the app, and tutor/branch text length is data-driven — a
+        # long tutor name or branch alias must wrap to a second line instead
+        # of forcing the whole card (and page) wider than the window.
+        top = FlowLayout(h_spacing=10, v_spacing=8)
         dt = QLabel(f"{date.strftime('%d.%m.%Y')} · {time_}")
         dt.setFont(QFont('Rubik', 13, QFont.Weight.Bold))
         dt.setStyleSheet(f'color:{TEXT}; background:transparent;')
@@ -2179,7 +2419,6 @@ class MainWindow(QMainWindow):
             f"background:{MATH_BG if is_math else ENG_BG}; color:{MATH_TX if is_math else ENG_TX};"
             f"border-radius:7px; padding:3px 10px; font-size:12px; font-weight:700;")
         top.addWidget(subj_lbl)
-        top.addStretch()
 
         handled_btn = QPushButton('✓ טופל' if handled else 'סמן כטופל')
         handled_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -2222,8 +2461,10 @@ class MainWindow(QMainWindow):
         }
 
         def _row(prefix, items, style=None, strike=False):
-            row = QHBoxLayout()
-            row.setSpacing(6)
+            # FlowLayout: a session with many students to add/remove/mark is
+            # exactly the "many chips, data-driven length" case — must wrap
+            # instead of forcing the card (and page) wider than the window.
+            row = FlowLayout(h_spacing=6, v_spacing=6)
             lbl = QLabel(prefix)
             lbl.setStyleSheet(f'color:{MUTED}; font-size:12px; font-weight:600; background:transparent;')
             row.addWidget(lbl)
@@ -2236,7 +2477,6 @@ class MainWindow(QMainWindow):
                     f'background:{bg}; color:{tx}; border-radius:9px; padding:4px 10px; '
                     f'font-size:12px; font-weight:600; {deco}')
                 row.addWidget(pill)
-            row.addStretch()
             return row
 
         if adds:
@@ -2268,9 +2508,14 @@ class MainWindow(QMainWindow):
         warn_items = res['empty_sessions'] + res['missing_darush']
         self._clear_layout(self._warn_lay)
         if warn_items:
-            hdr = QLabel(f'⚠️ שימו לב — {len(warn_items)} דברים לבדוק')
+            hdr_row = QHBoxLayout()
+            hdr_row.setSpacing(10)
+            hdr_row.addWidget(self._icon_badge('⚠️', _rgba(AMBER_TX, 0.16)))
+            hdr = QLabel(f'שימו לב — {len(warn_items)} דברים לבדוק')
             hdr.setStyleSheet(f'color:{AMBER_TX}; font-size:14px; font-weight:700; background:transparent;')
-            self._warn_lay.addWidget(hdr)
+            hdr_row.addWidget(hdr)
+            hdr_row.addStretch()
+            self._warn_lay.addLayout(hdr_row)
 
             # Group by tutor instead of one flat date-sorted list — real runs
             # repeat the same tutor name across several rows (up to 5+ in the
@@ -2823,12 +3068,11 @@ class MainWindow(QMainWindow):
 
         lock = QFrame()
         lock.setObjectName('lockBanner')
-        lock.setStyleSheet(f"QFrame#lockBanner{{background:{GREEN_BG}; border:1px solid {GREEN_BD}; border-radius:11px;}}")
+        lock.setStyleSheet(f"QFrame#lockBanner{{background:{GREEN_BG}; border:1px solid {GREEN_BD}; border-radius:14px;}}")
         llay = QHBoxLayout(lock)
         llay.setContentsMargins(16, 12, 16, 12)
         llay.setSpacing(10)
-        li = QLabel('🔒')
-        li.setStyleSheet('background:transparent; font-size:16px;')
+        li = self._icon_badge('🔒', _rgba(GREEN_TX, 0.16))
         lt = QLabel('השינויים כאן משפיעים רק על <b>המראה</b> של הדוח — לוגיקת ההשוואה נשארת מדויקת כמו שהיא.')
         lt.setWordWrap(True)
         lt.setStyleSheet(f'color:{GREEN_TX}; font-size:13px; background:transparent;')
