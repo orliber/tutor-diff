@@ -51,6 +51,20 @@ SUBJECT_KEYWORDS = {
 # Hebrew grade letters — when found after a name, mark end of name
 HEBREW_GRADES = {'א','ב','ג','ד','ה','ו','ז','ח','ט','י','יא','יב','יג'}
 # Words that are definitively NOT part of a student name
+# ⚠️ KNOWN LIMITATION: these words are stripped from EVERY name, unconditionally.
+# If a real student's first or last name happens to be identical to one of these
+# words (e.g. a student legitimately named "גיל עוז" — "עוז" is a branch name here),
+# clean_student_name will truncate it (→ "גיל"), or — worse — if the colliding word
+# is the FIRST token of the name (e.g. a student named "עמי לוי"), the ENTIRE name
+# is discarded (→ ''), silently dropping that student from both files' parsed data.
+# There is no way to algorithmically tell "this word is a location/date note" from
+# "this word is this specific kid's real name" from text alone — any such heuristic
+# would just be a guess dressed up as a fix. This is applied IDENTICALLY to both
+# darush and yitzua, so it never breaks MATCHING between the two files — the risk is
+# purely a truncated/dropped display name, or (rare) an incorrect collision between
+# two different real students who both end up reduced to the same truncated name.
+# Remediation if this happens in practice: remove the specific colliding word from
+# NOISE_WORDS below (see SKILL.md § "ניקוי שמות תלמידים" for the concrete example).
 NOISE_WORDS = {
     'שדי','חמד','ויתרתי','עד','בגלל','בדיקה','רפואית','לה','על','חיסור',
     'בית','יצחק','שרונה','גאולים','ירקון','צורן','זום','רופין','חגור','מתן',
@@ -391,7 +405,10 @@ def calc_header_font_size(subject_text, tutors_text):
 # ═══════════════════════════════════════════════════════════════════════════════
 
 def run_comparison(wb1, wb2):
-    """Run full comparison. Returns (differences, tutor_full_map, date_range_str)."""
+    """Run full comparison.
+    Returns (differences, tutor_full_map, date_range_str, empty_sessions, missing_darush_sessions).
+    Raises ValueError if the darush file has two different tutors sharing one first name
+    (see the tutor_full_map collision check below) — callers should surface this to the user."""
     # Local — never written to the module-level global, safe under concurrent Worker threads
     year = infer_year_from_workbook(wb1) or infer_year_from_workbook(wb2) or datetime.now().year
     print(f"Inferred year: {year}")
@@ -405,6 +422,7 @@ def run_comparison(wb1, wb2):
         if v: date_cols[col] = v
 
     darush = {}
+    darush_subject = {}   # key -> subject label found IN darush itself (may be absent)
     tutor_full_map = {}
     all_darush_dates = []
     date_list = sorted(date_cols.keys())
@@ -419,12 +437,27 @@ def run_comparison(wb1, wb2):
             if not tv: continue
             tf = norm(tv)
             t1 = tf.split()[0]
+            # Two DIFFERENT tutors sharing the same first name would otherwise silently
+            # merge into one tutor_full_map entry (and their sessions/students would be
+            # keyed identically downstream, corrupting both). Fail loudly instead — this
+            # is cheap to detect here and safe: app.py's Worker already surfaces any
+            # exception raised by run_comparison to the user via its error UI.
+            if t1 in tutor_full_map and tutor_full_map[t1] != tf:
+                raise ValueError(
+                    f"שני מתרגלים שונים בקובץ 'דרוש תיקון' חולקים את אותו שם פרטי: "
+                    f"'{tutor_full_map[t1]}' ו-'{tf}'. "
+                    f"יש לשנות את אחד השמות בקובץ כך שיהיה ניתן להבחין ביניהם."
+                )
             tutor_full_map[t1] = tf
-            ft = xtime(ws1.cell(4, col).value or '')
-            for t, sd in parse_slots(ws1, col, 5, ft).items():
+            r4 = ws1.cell(4, col).value
+            ft = xtime(r4) if r4 else ''
+            fsubj = detect_subject_label(str(r4)) if r4 else None
+            for t, sd in parse_slots(ws1, col, 5, ft, fsubj).items():
                 key = (date_obj, t1, t)
                 if key not in darush: darush[key] = {}
                 darush[key].update(sd['students'])  # {name: attendance}
+                if sd.get('subject') and not darush_subject.get(key):
+                    darush_subject[key] = sd['subject']
 
     darush_dates = set(k[0] for k in darush)
     darush_tutor_dates = set((k[0], k[1]) for k in darush)
@@ -433,6 +466,8 @@ def run_comparison(wb1, wb2):
     # ── Parse ייצוא שיטס ──
     yitzua = []
     empty_sessions = []
+    empty_seen = set()   # (date, canon) already reported — a tutor can span several
+                          # columns for the same date; report the empty-day warning once
     yitzua_sheet_dates = set()   # all dates covered by any yitzua sheet header
     for sn in wb2.sheetnames:
         ws = wb2[sn]
@@ -467,39 +502,94 @@ def run_comparison(wb1, wb2):
                                    'time': t, 'students': sd['students'],
                                    'subject': subj, 'location': loc})
             if not col_had_students and (date_obj, canon) in darush_tutor_dates:
-                full = tutor_full_map.get(canon, canon)
-                empty_sessions.append({'date': date_obj, 'canon': canon, 'tutor': full,
-                                       'subject': tutor_subject(canon, None), 'location': loc,
-                                       'count': darush_session_count[(date_obj, canon)]})
+                # A tutor can have several columns for the same date (e.g. several
+                # groups); if more than one of them is empty, report the warning once
+                # per (date, canon) — the count already aggregates ALL darush sessions
+                # for that day, so a second identical row would just be a duplicate.
+                if (date_obj, canon) not in empty_seen:
+                    empty_seen.add((date_obj, canon))
+                    full = tutor_full_map.get(canon, canon)
+                    empty_sessions.append({'date': date_obj, 'canon': canon, 'tutor': full,
+                                           'subject': tutor_subject(canon, None), 'location': loc,
+                                           'count': darush_session_count[(date_obj, canon)]})
+
+    # ── Merge yitzua sessions that share the same (date, canon, time) ──
+    # Mirrors the darush-side merge above (darush[key].update(...)). Without this, if
+    # the same tutor has two columns for the same date+time (e.g. two parallel groups),
+    # each would be diffed independently against the FULL darush roster below, producing
+    # false 'להסיר' gaps for students who are actually present in the sibling column.
+    _yitzua_merged = {}
+    _yitzua_order = []
+    for sy in yitzua:
+        mkey = (sy['date'], sy['canon'], sy['time'])
+        if mkey not in _yitzua_merged:
+            merged = dict(sy)
+            merged['students'] = dict(sy['students'])
+            _yitzua_merged[mkey] = merged
+            _yitzua_order.append(mkey)
+        else:
+            _yitzua_merged[mkey]['students'].update(sy['students'])
+            if not _yitzua_merged[mkey].get('location') and sy.get('location'):
+                _yitzua_merged[mkey]['location'] = sy['location']
+    yitzua = [_yitzua_merged[k] for k in _yitzua_order]
 
     # ── Compare ──
+    # Resolved in TWO passes so that an exact (date, canon, time) match for one yitzua
+    # session can never be "stolen" by a fuzzy match computed for a different session:
+    #   Pass 1 — claim every exact match first (unambiguous, highest priority).
+    #   Pass 2 — for whatever remains, try fuzzy tutor-name (same exact time) then fuzzy
+    #            time (±30 min, same canon), only against darush keys NOT already
+    #            claimed by pass 1 or by an earlier session in this pass.
+    #   Pass 3 — do the actual student-roster diffing, in original yitzua order (keeps
+    #            output order stable/deterministic).
     differences = []
     missing_darush_sessions = []
     processed_darush_keys = set()
-    for sy in yitzua:
+    resolved_key = [None] * len(yitzua)
+
+    for i, sy in enumerate(yitzua):
         key = (sy['date'], sy['canon'], sy['time'])
-        if key not in darush:
-            # Try exact time + fuzzy tutor name
+        if key in darush:
+            processed_darush_keys.add(key)
+            resolved_key[i] = key
+
+    for i, sy in enumerate(yitzua):
+        if resolved_key[i] is not None:
+            continue
+        # Try exact time + fuzzy tutor name (typo tolerance), excluding already-claimed keys
+        alts = {k: v for k, v in darush.items()
+                if k not in processed_darush_keys and
+                k[0] == sy['date'] and k[2] == sy['time'] and
+                (sy['canon'] in k[1] or k[1] in sy['canon'])}
+        # If this substring match hits sessions belonging to MORE THAN ONE distinct
+        # tutor (e.g. canon 'דן' substring-matching both 'דן' and 'עדן'), the match is
+        # ambiguous — don't guess which one is correct; fall through instead.
+        if len({k[1] for k in alts}) > 1:
+            alts = {}
+        if not alts:
+            # Try fuzzy time (±30 min) + exact canon; pick closest match
+            sy_min = _time_to_min(sy['time'])
             alts = {k: v for k, v in darush.items()
-                    if k[0] == sy['date'] and k[2] == sy['time'] and
-                    (sy['canon'] in k[1] or k[1] in sy['canon'])}
-            if not alts:
-                # Try fuzzy time (±30 min) + exact canon; pick closest match
-                sy_min = _time_to_min(sy['time'])
-                alts = {k: v for k, v in darush.items()
-                        if k[0] == sy['date'] and k[1] == sy['canon'] and
-                        sy_min >= 0 and 0 < abs(_time_to_min(k[2]) - sy_min) <= 30}
-            if not alts:
-                # Session exists in yitzua but time slot is completely absent from darush
-                if (sy['date'], sy['canon']) in darush_tutor_dates:
-                    missing_darush_sessions.append({
-                        'date': sy['date'], 'canon': sy['canon'],
-                        'tutor': sy['tutor'], 'time': sy['time'],
-                        'subject': sy['subject'], 'location': sy['location'],
-                    })
-                continue
-            key = min(alts, key=lambda k: abs(_time_to_min(k[2]) - _time_to_min(sy['time'])))
+                    if k not in processed_darush_keys and
+                    k[0] == sy['date'] and k[1] == sy['canon'] and
+                    sy_min >= 0 and 0 < abs(_time_to_min(k[2]) - sy_min) <= 30}
+        if not alts:
+            # Session exists in yitzua but time slot is completely absent from darush
+            if (sy['date'], sy['canon']) in darush_tutor_dates:
+                missing_darush_sessions.append({
+                    'date': sy['date'], 'canon': sy['canon'],
+                    'tutor': sy['tutor'], 'time': sy['time'],
+                    'subject': sy['subject'], 'location': sy['location'],
+                })
+            continue
+        key = min(alts, key=lambda k: abs(_time_to_min(k[2]) - _time_to_min(sy['time'])))
         processed_darush_keys.add(key)
+        resolved_key[i] = key
+
+    for i, sy in enumerate(yitzua):
+        key = resolved_key[i]
+        if key is None:
+            continue
         d_sts = darush[key]
         y_sts = sy['students']
         md, my = set(), set()
@@ -515,6 +605,26 @@ def run_comparison(wb1, wb2):
                                              'attendance': None,
                                              'subject': sy['subject'], 'location': sy['location']})
                     break
+        # Targeted fallback (business decision): a yitzua student named by first name
+        # only (e.g. "דנה") vs a full name in darush ("דנה לוי") never clears
+        # names_match's 0.70 same-first-word threshold (ratio ~0.67 for this pair), so
+        # without this it's reported as two separate diffs. Only apply when the yitzua
+        # name is a single word AND exactly one remaining darush candidate in THIS slot
+        # starts with that word — if zero or 2+ candidates qualify, stay unmatched (the
+        # safe default: reported as separate 'להוסיף'/'להסיר'). Runs only AFTER the
+        # exact/fuzzy pass above so it never preempts a better match.
+        for yn in y_sts:
+            if yn in my: continue
+            if len(yn.split()) != 1: continue
+            cands = [dn for dn in d_sts if dn not in md and dn.split() and dn.split()[0] == yn]
+            if len(cands) == 1:
+                dn = cands[0]
+                md.add(dn); my.add(yn)
+                if y_sts[yn] == 'לא הגיע' and d_sts.get(dn) == 'הגיע':
+                    differences.append({'tutor': sy['tutor'], 'date': sy['date'], 'time': sy['time'],
+                                         'type': 'לסמן באדום', 'student': dn,
+                                         'attendance': None,
+                                         'subject': sy['subject'], 'location': sy['location']})
         for yn in y_sts:
             if yn not in my and not is_junk(yn):
                 differences.append({'tutor': sy['tutor'], 'date': sy['date'], 'time': sy['time'],
@@ -542,7 +652,14 @@ def run_comparison(wb1, wb2):
             continue
         d_sts = darush[key]
         full = tutor_full_map.get(canon, canon)
-        subj = tutor_subject(canon, None)
+        # Use darush's OWN subject label when the slot has one — critical for tutors who
+        # teach BOTH subjects (e.g. those in both MATH_TUTORS and ENG_TUTORS): without
+        # this, tutor_subject(canon, None) always falls back to DEFAULT_SUBJECT
+        # ('מתמטיקה') for them, so a session that never appeared in yitzua at all (this
+        # branch) would get silently misfiled onto the wrong sheet if it was actually
+        # English. There's no yitzua data at all for this branch, so darush_subject is
+        # the only available signal beyond the tutor→subject fallback map.
+        subj = tutor_subject(canon, darush_subject.get(key))
         for dn in d_sts:
             if not is_junk(dn):
                 gap_type = 'לא מתעדכן' if d_sts[dn] == 'לא מתעדכן' else 'להסיר'
