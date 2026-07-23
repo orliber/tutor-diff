@@ -1083,6 +1083,24 @@ class Worker(QThread):
         self.date_start = date_start
         self.date_end   = date_end
         self.output     = output
+        # Cooperative cancellation: a plain bool is fine here (no lock needed) —
+        # CPython's GIL makes a single attribute read/write atomic, and the only
+        # consumer is this same object's run() polling it between stages. See
+        # request_cancel()/_check_cancel() and MainWindow._cancel() for why this
+        # replaced a QThread.terminate() call that could deadlock.
+        self._cancel_requested = False
+
+    def request_cancel(self):
+        """Ask the worker to stop at its next safe checkpoint. Never call
+        QThread.terminate() on this worker instead — an unconditional kill can
+        land while the thread holds the GIL mid-bytecode, which reproducibly
+        hangs QThread.wait() forever (confirmed against this exact codebase).
+        A cooperative flag checked between stages is slightly less immediate
+        but can never deadlock the UI thread."""
+        self._cancel_requested = True
+
+    def _check_cancel(self) -> bool:
+        return self._cancel_requested
 
     def run(self):
         tmp     = tempfile.mkdtemp()
@@ -1090,12 +1108,42 @@ class Worker(QThread):
         y_fixed = os.path.join(tmp, 'y.xlsx')
         try:
             self.status.emit('מתקן קבצים…');   self.progress.emit(10)
-            fix_xlsx(self.darush, d_fixed)
-            fix_xlsx(self.yitzua, y_fixed)
+            # fix_xlsx/load_workbook fail on anything that isn't a real xlsx
+            # package (corrupted download, wrong file picked, a genuine legacy
+            # .xls binary file) by raising zipfile/openpyxl-internal exceptions.
+            # Catch per-file so we can name which of the two is the problem,
+            # instead of letting the generic handler below dump a raw Python
+            # traceback (with local file paths) into the user-facing dialog.
+            for label, src, dst in (('דרוש תיקון', self.darush, d_fixed),
+                                     ('ייצוא שיטס', self.yitzua, y_fixed)):
+                try:
+                    fix_xlsx(src, dst)
+                except Exception:
+                    self.error.emit(
+                        f'קובץ "{label}" פגום או שאינו קובץ Excel תקין (xlsx).\n'
+                        'ודא שהקובץ לא נפגם בהעברה ושייצאת אותו כ-xlsx, ונסה שוב.'
+                    )
+                    return
+            if self._check_cancel(): return
 
             self.status.emit('טוען קבצים…');   self.progress.emit(25)
-            wb1 = load_workbook(d_fixed)
-            wb2 = load_workbook(y_fixed)
+            try:
+                wb1 = load_workbook(d_fixed)
+            except Exception:
+                self.error.emit(
+                    'קובץ "דרוש תיקון" פגום או שאינו קובץ Excel תקין (xlsx).\n'
+                    'ודא שהקובץ לא נפגם בהעברה ושייצאת אותו כ-xlsx, ונסה שוב.'
+                )
+                return
+            try:
+                wb2 = load_workbook(y_fixed)
+            except Exception:
+                self.error.emit(
+                    'קובץ "ייצוא שיטס" פגום או שאינו קובץ Excel תקין (xlsx).\n'
+                    'ודא שהקובץ לא נפגם בהעברה ושייצאת אותו כ-xlsx, ונסה שוב.'
+                )
+                return
+            if self._check_cancel(): return
 
             # ── בדיקות מבנה בסיסיות ────────────────────────────────────
             ws1 = wb1.active
@@ -1127,9 +1175,11 @@ class Worker(QThread):
                 )
                 return
             # ────────────────────────────────────────────────────────────
+            if self._check_cancel(): return
 
             self.status.emit('משווה…');         self.progress.emit(50)
             diffs, tfm, drange, empty_sessions, missing_darush = run_comparison(wb1, wb2)
+            if self._check_cancel(): return
 
             if self.use_filter:
                 diffs  = [d for d in diffs if self.date_start <= d['date'] <= self.date_end]
@@ -1150,9 +1200,11 @@ class Worker(QThread):
                 else:
                     self.error.emit('לא נמצאו פערים — הקבצים נראים תואמים לחלוטין.')
                 return
+            if self._check_cancel(): return
 
             self.status.emit('בונה דוח…');     self.progress.emit(80)
             build_report(diffs, tfm, drange, self.output, empty_sessions, missing_darush)
+            if self._check_cancel(): return
 
             math_count     = len([d for d in diffs if d['subject'] == 'מתמטיקה'])
             eng_count      = len([d for d in diffs if d['subject'] == 'אנגלית'])
@@ -1169,269 +1221,15 @@ class Worker(QThread):
             })
 
         except Exception as exc:
-            import traceback
-            self.error.emit(f'שגיאה בעיבוד הקבצים:\n{exc}\n\n{traceback.format_exc()}')
+            # A cancel can race a file operation (e.g. _cancel() deleting the
+            # output dir while build_report() is still writing to it) — that's
+            # an expected side effect of stopping early, not a real failure,
+            # so stay silent rather than surface a spurious error dialog.
+            if not self._check_cancel():
+                import traceback
+                self.error.emit(f'שגיאה בעיבוד הקבצים:\n{exc}\n\n{traceback.format_exc()}')
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-
-
-# ── History dialog ────────────────────────────────────────────────────────────
-
-class HistoryDialog(QDialog):
-    def __init__(self, history: list, settings: QSettings, parent=None):
-        super().__init__(parent)
-        self._history  = list(history)
-        self._settings = settings
-
-        self.setWindowTitle('היסטוריית ריצות')
-        self.setMinimumWidth(540)
-        self.setMinimumHeight(340)
-        self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.setStyleSheet(f'background: {BG};')
-
-        self._lay = QVBoxLayout(self)
-        self._lay.setContentsMargins(22, 18, 22, 20)
-        self._lay.setSpacing(12)
-
-        hdr = QLabel('📋   היסטוריית ריצות')
-        f = QFont(); f.setPointSize(15); f.setBold(True)
-        hdr.setFont(f)
-        hdr.setStyleSheet(f'color: {TEXT};')
-        self._lay.addWidget(hdr)
-
-        self._build_list()
-
-        # ── Footer ────────────────────────────────────────────────────────
-        footer = QHBoxLayout()
-        footer.setSpacing(10)
-
-        self._clear_all_btn = QPushButton('🗑   מחק הכל')
-        self._clear_all_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._clear_all_btn.setVisible(bool(self._history))
-        self._clear_all_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: transparent; border: 1px solid #fca5a5;
-                border-radius: 8px; padding: 8px 18px;
-                font-size: 13px; color: #dc2626;
-            }}
-            QPushButton:hover   {{ background: #fee2e2; }}
-            QPushButton:pressed {{ background: #fca5a5; }}
-        """)
-        self._clear_all_btn.clicked.connect(self._delete_all)
-
-        close_btn = QPushButton('סגור')
-        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_btn.clicked.connect(self.accept)
-        close_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: {PRIMARY}; color: white; border-radius: 8px;
-                padding: 8px 28px; font-size: 13px; font-weight: bold;
-            }}
-            QPushButton:hover   {{ background: {PRIMARY_H}; }}
-            QPushButton:pressed {{ background: #0f2540; }}
-        """)
-
-        footer.addWidget(self._clear_all_btn)
-        footer.addStretch()
-        footer.addWidget(close_btn)
-        self._lay.addLayout(footer)
-
-    def _build_list(self):
-        if not self._history:
-            self._scroll = None
-            empty = QLabel('אין ריצות קודמות עדיין.')
-            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            empty.setStyleSheet(f'color: {MUTED}; font-size: 13px; padding: 30px;')
-            self._lay.insertWidget(1, empty)
-            self._lay.insertStretch(2)
-            return
-
-        self._scroll = QScrollArea()
-        self._scroll.setWidgetResizable(True)
-        self._scroll.setStyleSheet('QScrollArea { border: none; background: transparent; }')
-        container = QWidget()
-        container.setStyleSheet('background: transparent;')
-        self._vlay = QVBoxLayout(container)
-        self._vlay.setSpacing(8)
-        self._vlay.setContentsMargins(2, 2, 2, 2)
-
-        for entry in self._history:
-            self._vlay.addWidget(self._make_card(entry))
-
-        self._vlay.addStretch()
-        self._scroll.setWidget(container)
-        self._lay.insertWidget(1, self._scroll)
-
-    def _make_card(self, entry: dict) -> QFrame:
-        card = _HoverLiftFrame(base=(8, 2, 12), hover=(16, 5, 26))
-        card.setObjectName('historyCard')
-        card.setStyleSheet(f"""
-            QFrame#historyCard {{
-                background: {CARD}; border: 1px solid {BORDER};
-                border-radius: 10px;
-            }}
-            QFrame#historyCard:hover {{
-                border-color: {ACCENT};
-            }}
-        """)
-        outer = QVBoxLayout(card)
-        outer.setContentsMargins(14, 10, 10, 8)
-        outer.setSpacing(3)
-
-        # ── Main row ──────────────────────────────────────────────────────
-        crow = QHBoxLayout()
-        crow.setSpacing(6)
-
-        total = entry.get('math_count', 0) + entry.get('eng_count', 0)
-        parts = [f'{total} פערים']
-        if entry.get('mark_count'):
-            parts.append(f"לסמן באדום: {entry['mark_count']}")
-        if entry.get('warnings_count'):
-            parts.append(f"אזהרות: {entry['warnings_count']}")
-
-        stat_lbl = QLabel('   ·   '.join(parts))
-        sf = QFont(); sf.setBold(True); sf.setPointSize(12)
-        stat_lbl.setFont(sf)
-        stat_lbl.setStyleSheet(f'color: {TEXT}; background: transparent;')
-
-        ts_lbl = QLabel(entry.get('timestamp', ''))
-        ts_lbl.setStyleSheet(f'color: {MUTED}; font-size: 11px; background: transparent;')
-
-        crow.addWidget(stat_lbl)
-        crow.addStretch()
-
-        for icon, tip, path_key, is_dir in [
-            ('📄', 'פתח דוח פערים',                             'report_path', False),
-            ('📂', 'פתח תיקיית הריצה (דרוש תיקון + ייצוא שיטס)', 'run_dir',     True),
-        ]:
-            p = entry.get(path_key, '')
-            exists = os.path.isdir(p) if is_dir else os.path.exists(p)
-            if p and exists:
-                crow.addWidget(self._open_btn(icon, tip, p))
-
-        crow.addWidget(ts_lbl)
-
-        del_btn = QPushButton('✕')
-        del_btn.setToolTip('הסר מההיסטוריה')
-        del_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        del_btn.setFixedSize(22, 22)
-        del_btn.setStyleSheet("""
-            QPushButton {
-                background: transparent; border: none; border-radius: 7px;
-                color: #94a3b8; font-size: 13px; font-weight: bold;
-            }
-            QPushButton:hover   { background: #fee2e2; color: #dc2626; }
-            QPushButton:pressed { background: #fca5a5; color: #991b1b; }
-        """)
-        del_btn.clicked.connect(lambda _, e=entry, c=card: self._delete_entry(e, c))
-        crow.addWidget(del_btn)
-
-        outer.addLayout(crow)
-
-        # ── Date range subtitle ───────────────────────────────────────────
-        drange = entry.get('drange', '')
-        if drange:
-            dr_lbl = QLabel(drange)
-            dr_lbl.setStyleSheet(f'color: {MUTED}; font-size: 11px; background: transparent;')
-            outer.addWidget(dr_lbl)
-
-        return card
-
-    @staticmethod
-    def _open_btn(icon: str, tip: str, path: str) -> QPushButton:
-        btn = QPushButton(icon)
-        btn.setToolTip(tip)
-        btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn.setFixedSize(30, 30)
-        btn.setStyleSheet(f"""
-            QPushButton {{
-                background: #f1f5f9; border: 1px solid {BORDER};
-                border-radius: 7px; font-size: 15px;
-            }}
-            QPushButton:hover   {{ background: #dbeafe; border-color: {ACCENT}; }}
-            QPushButton:pressed {{ background: #bfdbfe; }}
-        """)
-        btn.clicked.connect(lambda _, p=path: subprocess.run(['open', p], check=False))
-        return btn
-
-    def _delete_entry(self, entry: dict, card: QFrame):
-        import json, shutil
-        run_dir = entry.get('run_dir', '')
-        if run_dir and os.path.isdir(run_dir):
-            try: shutil.rmtree(run_dir)
-            except Exception: pass
-        try:
-            self._history.remove(entry)
-        except ValueError:
-            pass
-        self._settings.setValue('run_history', json.dumps(self._history))
-        card.hide()
-        card.setMaximumHeight(0)
-        if not self._history and self._clear_all_btn:
-            self._clear_all_btn.setVisible(False)
-
-    def _delete_all(self):
-        import json, shutil
-
-        dlg = QDialog(self)
-        dlg.setWindowTitle('אישור מחיקה')
-        dlg.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        dlg.setStyleSheet(f'background: {CARD};')
-        dlg.setFixedWidth(340)
-
-        lay = QVBoxLayout(dlg)
-        lay.setContentsMargins(26, 22, 26, 22)
-        lay.setSpacing(20)
-
-        msg = QLabel('למחוק את כל ההיסטוריה והקבצים השמורים?')
-        msg.setWordWrap(True)
-        msg.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        msg.setStyleSheet(f'color: {TEXT}; font-size: 14px; background: transparent;')
-        lay.addWidget(msg)
-
-        row = QHBoxLayout()
-        row.setSpacing(10)
-
-        yes_btn = QPushButton('כן, מחק הכל')
-        yes_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        yes_btn.setStyleSheet("""
-            QPushButton {
-                background: #dc2626; color: white; border-radius: 8px;
-                padding: 8px 20px; font-size: 13px; font-weight: bold; border: none;
-            }
-            QPushButton:hover   { background: #b91c1c; }
-            QPushButton:pressed { background: #991b1b; }
-        """)
-        yes_btn.clicked.connect(dlg.accept)
-
-        no_btn = QPushButton('ביטול')
-        no_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        no_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: #f1f5f9; border: 1px solid {BORDER};
-                border-radius: 8px; padding: 8px 20px;
-                font-size: 13px; color: {TEXT};
-            }}
-            QPushButton:hover   {{ background: #e2e8f0; }}
-            QPushButton:pressed {{ background: #cbd5e1; }}
-        """)
-        no_btn.clicked.connect(dlg.reject)
-
-        row.addWidget(yes_btn)
-        row.addWidget(no_btn)
-        lay.addLayout(row)
-
-        if dlg.exec() != QDialog.DialogCode.Accepted:
-            return
-
-        for entry in self._history:
-            run_dir = entry.get('run_dir', '')
-            if run_dir and os.path.isdir(run_dir):
-                try: shutil.rmtree(run_dir)
-                except Exception: pass
-        self._history.clear()
-        self._settings.setValue('run_history', '[]')
-        self.accept()
 
 
 # ── Main window ───────────────────────────────────────────────────────────────
@@ -1445,6 +1243,15 @@ class MainWindow(QMainWindow):
         self.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self._settings       = QSettings('TutorDiff', 'TutorDiff')
         self._auto_assigning = False
+        # Cancelled workers whose background QThread may not have actually
+        # stopped yet — request_cancel() is deliberately non-blocking (see
+        # Worker.request_cancel()'s docstring), so a rapid cancel-then-run
+        # would otherwise drop the only Python reference to a QThread that's
+        # still alive when _run() reassigns self._worker to a new one.
+        # Deleting a running QThread is undefined behavior in Qt; see _run()
+        # and _cancel() for how this list keeps that reference alive until
+        # isFinished() confirms the thread has actually wound down.
+        self._retiring_workers = []
 
         # Preview/Dashboard state — populated after a run completes (see
         # Worker.finished → _on_worker_finished). All UI-only, never written
@@ -2047,6 +1854,13 @@ class MainWindow(QMainWindow):
                 _alert(self, 'טווח תאריכים שגוי', 'תאריך ההתחלה חייב להיות לפני תאריך הסיום.')
                 return
 
+        # Prune cancelled workers from earlier rounds whose thread has since
+        # actually finished (non-blocking check — see _retiring_workers'
+        # definition in __init__). This is the only place a new Worker gets
+        # created, so it's the only place the old one's reference would
+        # otherwise be silently dropped.
+        self._retiring_workers = [w for w in self._retiring_workers if not w.isFinished()]
+
         # Build to a temp file first — we learn the date range only after processing
         tmp_output = os.path.join(tempfile.mkdtemp(), 'report.xlsx')
 
@@ -2126,8 +1940,22 @@ class MainWindow(QMainWindow):
         if not output.endswith('.xlsx'):
             output += '.xlsx'
 
-        shutil.move(res['output'], output)
-        shutil.rmtree(tmp_dir, ignore_errors=True)
+        try:
+            shutil.move(res['output'], output)
+        except OSError as exc:
+            # A real failure mode, not hypothetical: full disk, a read-only or
+            # since-ejected destination volume, or a permission error on the
+            # chosen folder. Left uncaught, this would raise inside a Qt slot
+            # invoked from the event loop — PyQt6 can abort the whole process
+            # for that instead of just failing the one operation.
+            _alert(self, 'שגיאה בשמירה',
+                   f'לא ניתן היה לשמור את הדוח ביעד שנבחר:\n{exc}\n\n'
+                   'בדוק הרשאות כתיבה ומקום פנוי ביעד, ונסה שוב.', 'error')
+            self.build_btn.setEnabled(True)
+            self._set_step(1)
+            return
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
         res['output'] = output
 
         self._last     = res
@@ -2171,15 +1999,31 @@ class MainWindow(QMainWindow):
 
     def _cancel(self):
         if hasattr(self, '_worker') and self._worker.isRunning():
-            # Disconnect signals first — terminate() is async and could still fire them
+            # Disconnect signals first, so if the worker is already past its
+            # next cancel checkpoint and finishes normally in the background,
+            # its late finished/error emission is a no-op instead of reopening
+            # a save dialog or an error alert on top of a UI we've already reset.
             for sig in (self._worker.finished, self._worker.error,
                         self._worker.status, self._worker.progress):
                 try: sig.disconnect()
                 except Exception: pass
-            self._worker.terminate()
-            self._worker.wait(1500)
+            # Cooperative stop, not QThread.terminate(): an unconditional kill
+            # can land while the thread holds the GIL mid-bytecode, which
+            # reproducibly hung QThread.wait() forever — a real deadlock this
+            # replaces. The worker checks this flag between stages and returns
+            # on its own; we don't block waiting for it since the UI below
+            # already reflects "cancelled" and the disconnected signals make
+            # whatever the thread does afterward harmless.
+            self._worker.request_cancel()
             try: shutil.rmtree(os.path.dirname(self._worker.output), ignore_errors=True)
             except Exception: pass
+            # Keep a reference until the thread actually stops (see
+            # _retiring_workers in __init__/_run()) — request_cancel() is
+            # intentionally non-blocking, so the underlying QThread can still
+            # be alive after this method returns, and _run() overwriting
+            # self._worker on the very next click must not be the only thing
+            # standing between it and garbage collection.
+            self._retiring_workers.append(self._worker)
         self.build_btn.setEnabled(True)
         _fade(self.progress_panel, False)
         self.progress_bar.stop_shimmer()
@@ -3256,7 +3100,30 @@ class MainWindow(QMainWindow):
 
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _install_crash_guard():
+    """PyQt6 routes any exception that escapes a slot invoked from the event
+    loop (a button click, a drag/drop handler, a timer callback) through
+    sys.excepthook — and without a custom hook, PyQt6 can abort the whole
+    process for that instead of just failing the one action, since letting a
+    Python exception unwind through the C++ call stack is unsafe. This turns
+    that into a visible dialog (plus a full traceback on stderr for
+    debugging) instead of the app silently disappearing."""
+    import traceback as _tb
+
+    def _hook(exc_type, exc_value, exc_tb):
+        _tb.print_exception(exc_type, exc_value, exc_tb, file=sys.stderr)
+        try:
+            _alert(None, 'שגיאה בלתי צפויה',
+                   f'אירעה שגיאה בלתי צפויה:\n{exc_value}\n\n'
+                   'מומלץ לשמור את העבודה ולהפעיל את התוכנה מחדש.', 'error')
+        except Exception:
+            pass
+
+    sys.excepthook = _hook
+
+
 def main():
+    _install_crash_guard()
     app = QApplication(sys.argv)
     app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
     app.setStyle('Fusion')

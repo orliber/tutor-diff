@@ -20,11 +20,16 @@ pip install --quiet --upgrade pip
 pip install --quiet -r requirements.txt pyinstaller
 
 echo "→ Building .app bundle…"
+# --clean forces a fresh dependency analysis instead of reusing build/'s cache
+# from a previous run — without it, PyInstaller can silently keep a stale
+# hidden-import/data-file resolution across builds even when app.py or
+# build_excel.py changed, shipping an out-of-date bundle with no error.
 pyinstaller \
     --name        "$APP_NAME" \
     --windowed \
     --onedir \
     --noconfirm \
+    --clean \
     --add-data    "build_excel.py:." \
     --hidden-import "openpyxl.cell._writer" \
     --hidden-import "openpyxl.styles.differential" \
