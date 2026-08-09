@@ -354,8 +354,8 @@ class TestDarushOnlyAndCoverage(unittest.TestCase):
         self.assertEqual(diffs, [])
 
     def test_darush_subject_used_when_session_missing_from_yitzua_entirely(self):
-        # "דקל" is in BOTH MATH_TUTORS and ENG_TUTORS -> tutor_subject(canon, None)
-        # would default to מתמטיקה. darush's own slot label ("אנגלית") must win when
+        # "דקל" is in MATH_TUTORS only -> tutor_subject(canon, None) would default
+        # to מתמטיקה. darush's own slot label ("אנגלית") must win regardless, when
         # the session never shows up in yitzua at all (Step 2).
         wb1 = make_darush_wb([
             {'date': '10.05.2026', 'tutor': 'דקל אבני',

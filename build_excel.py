@@ -75,11 +75,11 @@ NOISE_WORDS = {
 # A tutor in BOTH sets will follow slot labels; if no label → 'מתמטיקה'
 MATH_TUTORS = {
     'אדיר','אלעד','דעאל','יניב','מיכאל','מיקה','נדב','ניצן',
-    'עמית','עמרי','קרן','אלכס','דקל','גל',
-}  # נועה/נעה teach English only — removed from math
+    'עמית','קרן','אלכס','דקל','גל','אביבית',
+}  # נועה/נעה teach English only — removed from math; עמרי no longer teaches — removed
 ENG_TUTORS = {
-    'גריפין','נגה','סיגל','סמרה','ענבר','קמיל','נועה','ניצן','דקל','גל','נעה',
-}
+    'גריפין','נגה','סיגל','סמרה','ענבר','קמיל','נועה','ניצן','גל','נעה',
+}  # דקל teaches math only — removed from English
 DEFAULT_SUBJECT = 'מתמטיקה'   # fallback when tutor not in either set
 
 # Font for tutors row (must match the template file)
