@@ -4,7 +4,7 @@ Usage: called with wb1 (דרוש תיקון), wb2 (ייצוא שיטס) already 
 All config is discovered dynamically from the files themselves.
 """
 
-import difflib, re, math
+import difflib, re, math, unicodedata
 from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.properties import PageSetupProperties
@@ -214,9 +214,28 @@ def extract_location(raw):
 # PARSING UTILITIES
 # ═══════════════════════════════════════════════════════════════════════════════
 
+_DASHES = '\u2010\u2011\u2012\u2013\u2014\u2015\u2212\u05be'   # hyphens, dashes, minus, maqaf
+
+def tidy(text):
+    """Cell text without what nobody typed on purpose or can even see: direction marks
+    and zero-width characters, vowel points, a no-break space or a line break in place
+    of a space, a long dash in place of a hyphen, a full-width colon. Every reader of
+    names, times and dates starts here, so that such a character never makes a student,
+    a lesson time or a day look different from itself."""
+    out = []
+    for ch in str(text):
+        cat = unicodedata.category(ch)
+        if cat in ('Cf', 'Mn'): continue              # bidi / zero-width marks, niqqud
+        if ch in _DASHES: ch = '-'
+        elif ch == '\uff1a': ch = ':'
+        elif ch == '\uff1b': ch = ';'
+        elif cat[0] == 'Z' or cat == 'Cc': ch = ' '     # any space, tab, line break
+        out.append(ch)
+    return re.sub(r' +', ' ', ''.join(out)).strip()
+
 def norm(n):
     if not n: return ''
-    return re.sub(r'\s+', ' ', re.sub(r"['\u05f3\u2019\u05f4\"]", '', str(n))).strip()
+    return re.sub(r'\s+', ' ', re.sub(r"['\u05f3\u2019\u05f4\"]", '', tidy(n))).strip()
 
 def clean_student_name(raw):
     """Extract core student name, stripping grades, dates, notes, location suffixes.
@@ -226,11 +245,26 @@ def clean_student_name(raw):
       'שליו פרידלנדר-ח'               → 'שליו פרידלנדר'
     To extend: add noise words to NOISE_WORDS above."""
     if not raw: return ''
-    s = str(raw).strip()
-    s = s.replace('?', '').strip()
-    s = re.sub(r'\([^)]*\)', '', s).strip()           # remove (notes)
-    s = re.sub(r'[״׳]', '', s).strip()                  # remove Hebrew geresh
+    s = tidy(raw)
+    if s.startswith('='): return ''                     # a formula shown as text
+    s = re.sub(r'^\d{1,2}\s*[.)\-]\s*(?=[^\d\s])', '', s)  # numbering: '1. דנה לוי', '2) …', '3 - …'
+    s = s.replace('?', ' ')
+    s = re.sub(r'\([^()]*\)|\[[^\[\]]*\]|\{[^{}]*\}', ' ', s)   # (notes) [notes] {notes}
+    s = re.sub(r'["״׳]', '', s)                         # quotes, gershayim: י"א → יא (a grade)
+    # A bracket that was opened and never closed: after a full name it starts a note;
+    # anywhere else ('ד(נה לוי', 'עידן (שחר') it is a slip of the finger.
+    m = re.search(r' [(\[{]', s)
+    if m and len(s[:m.start()].split()) >= 2: s = s[:m.start()]
+    s = re.sub(r'[()\[\]{}]', '', s)
+    # Any other symbol: inside a word ('לו:י') it is dropped, elsewhere it is a gap.
+    s = re.sub(r"(?<=[א-תA-Za-z])[^א-תA-Za-z0-9\s\-'.,/](?=[א-תA-Za-z])", '', s)
+    s = re.sub(r"[^א-תA-Za-z0-9\s\-'.,]", ' ', s)
     s = re.sub(r'-([א-ת]{1,2})(?=\s|$)', r' \1', s)  # "פרידלנדר-ח" → "פרידלנדר ח"
+    # 'דנה לוי - פרטי כפול': a dash with a space beside it, after a full name, starts a note.
+    for m in re.finditer(r' -|- ', s):
+        if len([w for w in s[:m.start()].split() if w.strip("'-,.")]) >= 2:
+            s = s[:m.start()]
+            break
     words = s.split()
     name_words = []
     def stops(w):
@@ -250,11 +284,20 @@ def clean_student_name(raw):
             nxt = next((x.strip("'-,.") for x in words[i + 1:] if x.strip("'-,.")), '')
             if nxt and not stops(nxt) and re.search(r'[א-תA-Za-z]{2,}', nxt):
                 continue
+        if '-' in w:
+            # 'לוי-השלמה': the name, a hyphen, and a note glued to it
+            head, _, tail = w.partition('-')
+            if head and stops(tail.strip("'-,.")):
+                if not stops(head): name_words.append(head)
+                break
         if w in HEBREW_GRADES: break
         if re.search(r'\d', w): break
         if w in NOISE_WORDS: break
+        if (name_words and re.fullmatch(r'[A-Za-z]', w)
+                and re.search(r'[א-ת]', name_words[0])):
+            break                                       # 'דנה לוי v': a tick, not a name
         if len(w) > 12 and len(name_words) >= 2: break
-        name_words.append(word)
+        name_words.append(word.strip('-,.'))
     result = ' '.join(name_words).strip(" '-,.")
     return re.sub(r'\s+', ' ', result)
 
@@ -273,7 +316,9 @@ def is_time_marker(val):
     Examples that don't match:
       יהל בכורי, עמרי לבקוביץ (no HH:MM)"""
     if isinstance(val, dt_time): return True
-    v = str(val).strip().replace(';', ':')  # normalize semicolons (common typo)
+    v = tidy(val).replace(';', ':')  # normalize semicolons (common typo)
+    v = re.sub(r'(?<=\d) ?: ?(?=\d\d)', ':', v)     # '16 :00', '16: 00'
+    if _dotted_time(v): return True
     # Pure time formats
     if re.match(r'^\d{1,2}:\d{2}(:\d{2})?(\s*[-–]\s*\d{1,2}:\d{2})?$', v): return True
     # Any cell with HH:MM + short annotation (subject, location, note, anything)
@@ -281,10 +326,26 @@ def is_time_marker(val):
         return True
     return False
 
+def _dotted_time(v):
+    """'16.00' / '13,30' typed for 16:00 / 13:30. Only on the quarter hours, which no
+    date can be mistaken for ('10.05' stays the tenth of May)."""
+    m = re.fullmatch(r'(\d{1,2})[.,](00|15|30|45)', str(v).strip())
+    return m if m and int(m.group(1)) <= 23 else None
+
 def xtime(val):
-    if isinstance(val, dt_time): return f"{val.hour:02d}:{val.minute:02d}"
-    m = re.search(r'(\d{1,2})[;:](\d{2})', str(val))
-    return f"{int(m.group(1)):02d}:{m.group(2)}" if m else ''
+    """The lesson time in a cell, as 'HH:MM' ('' when there is none).
+    An hour from 1 to 7 is the afternoon: lessons run from the morning to the evening,
+    and '4:00' typed for 16:00 must not become a lesson of its own."""
+    if isinstance(val, dt_time):
+        h, mm = val.hour, val.minute
+    else:
+        v = tidy(val)
+        m = re.search(r'(\d{1,2}) ?[;:] ?(\d{2})', v) or _dotted_time(v)
+        if not m: return ''
+        h, mm = int(m.group(1)), int(m.group(2))
+        if h < 12 and re.search(r'(?i)(?<![a-z])p\.?m(?![a-z])', v): h += 12
+    if 1 <= h <= 7: h += 12
+    return f"{h:02d}:{mm:02d}"
 
 def detect_subject_label(val):
     """Return subject name if val contains a subject keyword, else None."""
@@ -321,6 +382,18 @@ def infer_year_from_workbook(wb):
         return Counter(years).most_common(1)[0][0]
     return None
 
+_WEEKDAY_RE = re.compile(r'(?<![א-ת])(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)(?![א-ת])')
+
+def is_day_header(v):
+    """A cell of row 1 of the schedule that opens a day: a real date, text with 'יום',
+    a weekday's name beside a date ('ראשון 10.05'), or nothing but a date."""
+    if isinstance(v, datetime): return True
+    if not v: return False
+    s = tidy(v)
+    if 'יום' in s: return True
+    if _WEEKDAY_RE.search(s) and parse_date(s) is not None: return True
+    return bool(re.fullmatch(r'[(\s]*\d{1,2} ?[./,\-] ?\d{1,2}(?: ?[./,\-] ?\d{2,4})?[).*\s]*', s))
+
 def _safe_date(y, m, d):
     try: return datetime(y, m, d)
     except ValueError: return None
@@ -344,11 +417,16 @@ def parse_date(s, year=None, anchor=None):
     # error and no visible symptom other than a suspiciously-empty report.
     if isinstance(s, datetime):
         return datetime(s.year, s.month, s.day)
-    s = str(s).strip()
-    m = re.search(r'(?<!\d)(\d{1,2})[./](\d{1,2})[./](\d{4})(?!\d)', s)
-    if m: return _safe_date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
-    m = re.search(r'(?<!\d)(\d{1,2})[./](\d{1,2})[./](\d{2})(?!\d)', s)
-    if m: return _safe_date(2000 + int(m.group(3)), int(m.group(2)), int(m.group(1)))
+    s = tidy(s)
+    s = re.sub(r'(?<=\d) ?([./,]) ?(?=\d)', r'\1', s)          # '10 .05. 2026'
+    m = re.search(r'(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)', s)   # 2026-05-10 typed as text
+    if m: return _safe_date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    # With a year, a dash or a comma between the parts is a date too — but the same
+    # mark both times, so that '10.05-12.05' is never read as the year 2012.
+    m = re.search(r'(?<!\d)(\d{1,2})([./,\-])(\d{1,2})\2(\d{4})(?!\d)', s)
+    if m: return _safe_date(int(m.group(4)), int(m.group(3)), int(m.group(1)))
+    m = re.search(r'(?<!\d)(\d{1,2})([./,\-])(\d{1,2})\2(\d{2})(?!\d)', s)
+    if m: return _safe_date(2000 + int(m.group(4)), int(m.group(3)), int(m.group(1)))
     m = re.search(r'(?<![\d./])(\d{1,2})[./](\d{1,2})(?![\d])', s)
     if m:
         day, month = int(m.group(1)), int(m.group(2))
@@ -361,7 +439,7 @@ def parse_date(s, year=None, anchor=None):
 def names_match(a, b):
     """Fuzzy name matching. Uses SequenceMatcher — never character-set overlap."""
     def clean(n):
-        n = re.sub(r"['\u05f3\u2019\u05f4\"\-\(\)\[\]]", '', str(n))
+        n = re.sub(r"[^א-תA-Za-z0-9\s]", '', tidy(n))   # no mark of any kind takes part
         n = re.sub(r'\s+[חטיכזאבדה]\d*$', '', n.strip())
         return re.sub(r'\s+', ' ', n).strip()
     ac, bc = clean(a), clean(b)
@@ -370,6 +448,7 @@ def names_match(a, b):
     an, bn = ac.replace(' ', ''), bc.replace(' ', '')
     if an == bn: return True
     aw, bw = ac.split(), bc.split()
+    if len(aw) >= 2 and sorted(aw) == sorted(bw): return True     # 'לוי דנה' is 'דנה לוי'
     # Same first name → lower threshold (handles last-name typos)
     if aw and bw and aw[0] == bw[0]:
         return difflib.SequenceMatcher(None, an, bn).ratio() >= 0.70
@@ -970,7 +1049,7 @@ def workbook_kind(wb):
                 if v is None: continue
                 s = str(v)
                 if 'דוח פערים' in s: return 'report'
-                if 'יום' in s: return 'yitzua'
+                if 'יום' in s or _WEEKDAY_RE.search(s): return 'yitzua'
                 if isinstance(v, datetime) or parse_date(s) is not None: saw_date = True
     return 'darush' if saw_date else None
 
@@ -1248,7 +1327,7 @@ def compare(wb1, wb2, date_range=None):
             # a day header is normally text ("יום א 02.08") — but a header typed as a
             # real date reaches us as a datetime, and used to be taken for no header at
             # all, which filed that day's columns under the PREVIOUS day.
-            if isinstance(v, datetime) or (v and 'יום' in str(v)):
+            if is_day_header(v):
                 day_cols[c] = v
         day_dates = {c: parse_date(v, year, anchor) for c, v in day_cols.items()}
         bad_headers = {c for c, d in day_dates.items() if d is None}
