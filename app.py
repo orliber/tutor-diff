@@ -34,8 +34,9 @@ from PyQt6.QtGui import (
 
 from openpyxl import load_workbook
 from build_excel import (
-    run_comparison, build_report, fix_xlsx,
+    compare, build_report, fix_xlsx, warning_text, warning_kind, date_range_from_filename,
     BRANCH_COLORS, BRANCHES_ORDER, MATH_TUTORS, ENG_TUTORS,
+    GAP_ADD, GAP_REMOVE, GAP_MARK_RED, GAP_MARK_GREEN, GAP_UNMARKED, GAP_NOT_IN_SYS,
 )
 
 # ── Palette (warm + pastel green) ───────────────────────────────────────────
@@ -1178,7 +1179,16 @@ class Worker(QThread):
             if self._check_cancel(): return
 
             self.status.emit('משווה…');         self.progress.emit(50)
-            diffs, tfm, drange, empty_sessions, missing_darush = run_comparison(wb1, wb2)
+            # The period being checked: the user's date filter when there is one,
+            # otherwise the range the system writes into the דרוש תיקון file name
+            # ("…-2026-05-01-to-2026-05-31…"). It tells compare() that a lesson in
+            # ייצוא שיטס on a day with no column at all in דרוש תיקון is still inside
+            # the checked month — instead of being ignored as "some other week".
+            window = ((self.date_start, self.date_end) if self.use_filter
+                      else date_range_from_filename(os.path.basename(self.darush)))
+            result = compare(wb1, wb2, window)
+            diffs, tfm, drange, empty_sessions, missing_darush = result.as_tuple()
+            notices = result.notices
             if self._check_cancel(): return
 
             if self.use_filter:
@@ -1190,33 +1200,41 @@ class Worker(QThread):
                 drange = (f"{self.date_start.strftime('%d.%m.%Y')} — "
                           f"{self.date_end.strftime('%d.%m.%Y')}")
 
-            if not diffs and not empty_sessions and not missing_darush:
+            # Notices that need a human (a former/unknown tutor in the files, an
+            # unreadable header, …) are a reason to produce the report on their own;
+            # purely informational ones are not, but are still shown with the message.
+            blocking_notices = [n for n in notices if n.get('level') != 'info']
+            if not diffs and not empty_sessions and not missing_darush and not blocking_notices:
+                extra = ''.join(f"\n\nℹ️ {n['text']}" for n in notices)
                 if self.use_filter:
                     self.error.emit(
                         f'לא נמצאו פערים בין '
                         f'{self.date_start.strftime("%d.%m.%Y")} ל-{self.date_end.strftime("%d.%m.%Y")}.\n'
-                        'נסה להרחיב את טווח התאריכים או לבטל את הסינון.'
+                        'נסה להרחיב את טווח התאריכים או לבטל את הסינון.' + extra
                     )
                 else:
-                    self.error.emit('לא נמצאו פערים — הקבצים נראים תואמים לחלוטין.')
+                    self.error.emit('לא נמצאו פערים — הקבצים נראים תואמים לחלוטין.' + extra)
                 return
             if self._check_cancel(): return
 
             self.status.emit('בונה דוח…');     self.progress.emit(80)
-            build_report(diffs, tfm, drange, self.output, empty_sessions, missing_darush)
+            build_report(diffs, tfm, drange, self.output, empty_sessions, missing_darush, notices)
             if self._check_cancel(): return
 
             math_count     = len([d for d in diffs if d['subject'] == 'מתמטיקה'])
             eng_count      = len([d for d in diffs if d['subject'] == 'אנגלית'])
-            mark_count     = len([d for d in diffs if d['type'] == 'לסמן באדום'])
-            warnings_count = len(empty_sessions) + len(missing_darush)
-            add_count      = len([d for d in diffs if d['type'] == 'להוסיף'])
-            remove_count   = len([d for d in diffs if d['type'] in ('להסיר', 'לא מתעדכן')])
+            mark_count     = len([d for d in diffs if d['type'] in (GAP_MARK_RED, GAP_MARK_GREEN)])
+            unmarked_count = len([d for d in diffs if d['type'] == GAP_UNMARKED])
+            warnings_count = len(empty_sessions) + len(missing_darush) + len(blocking_notices)
+            add_count      = len([d for d in diffs if d['type'] == GAP_ADD])
+            remove_count   = len([d for d in diffs if d['type'] in (GAP_REMOVE, GAP_NOT_IN_SYS)])
             self.progress.emit(100)
             self.finished.emit({
                 'output': self.output, 'drange': drange,
                 'diffs': diffs, 'empty_sessions': empty_sessions, 'missing_darush': missing_darush,
+                'notices': notices,
                 'math': math_count, 'eng': eng_count, 'mark': mark_count,
+                'unmarked': unmarked_count,
                 'warnings': warnings_count, 'add': add_count, 'remove': remove_count,
             })
 
@@ -1413,7 +1431,8 @@ class MainWindow(QMainWindow):
             return
         warn_n = 0
         if self._last:
-            warn_n = len(self._last['empty_sessions']) + len(self._last['missing_darush'])
+            warn_n = (len(self._last['empty_sessions']) + len(self._last['missing_darush'])
+                      + len([n for n in self._last.get('notices', []) if n.get('level') != 'info']))
         self._preview_badge.setText(str(warn_n))
         self._preview_badge.setVisible(warn_n > 0 and self.stack.currentIndex() != 1)
 
@@ -2294,9 +2313,13 @@ class MainWindow(QMainWindow):
     def _student_pills(glist) -> QVBoxLayout:
         lay = QVBoxLayout()
         lay.setSpacing(8)
-        adds    = [d for d in glist if d['type'] == 'להוסיף']
-        removes = [d for d in glist if d['type'] in ('להסיר', 'לא מתעדכן')]
-        marks   = [d for d in glist if d['type'] == 'לסמן באדום']
+        adds     = [d for d in glist if d['type'] == GAP_ADD]
+        removes  = [d for d in glist if d['type'] in (GAP_REMOVE, GAP_NOT_IN_SYS)]
+        marks    = [d for d in glist if d['type'] == GAP_MARK_RED]
+        greens   = [d for d in glist if d['type'] == GAP_MARK_GREEN]
+        unmarked = [d for d in glist if d['type'] == GAP_UNMARKED]
+        known    = (GAP_ADD, GAP_REMOVE, GAP_NOT_IN_SYS, GAP_MARK_RED, GAP_MARK_GREEN, GAP_UNMARKED)
+        others   = [d for d in glist if d['type'] not in known]
 
         att_style = {
             'הגיע':    ('🟢', '#e9f6ee', GREEN_TX),
@@ -2329,6 +2352,12 @@ class MainWindow(QMainWindow):
             lay.addLayout(_row('להסיר:', removes, style=('', RED_BG, RED_TX), strike=True))
         if marks:
             lay.addLayout(_row('לסמן באדום:', marks, style=('🔴', RED_BG, RED_TX)))
+        if greens:
+            lay.addLayout(_row('לסמן בירוק:', greens, style=('🟢', '#e9f6ee', GREEN_TX)))
+        if unmarked:
+            lay.addLayout(_row('לא סומנה נוכחות:', unmarked, style=('⬜', AMBER_SOFT, AMBER_TX2)))
+        if others:   # a gap type this screen doesn't know yet must still be visible
+            lay.addLayout(_row('לבדיקה:', others, style=('⚠️', AMBER_SOFT, AMBER_TX2)))
         return lay
 
     def _toggle_handled(self, gid):
@@ -2350,12 +2379,13 @@ class MainWindow(QMainWindow):
             self._stat_card(pending_n, 'ממתינים לסימון נוכחות', AMBER_SOFT, AMBER_BD, AMBER_TX2))
 
         warn_items = res['empty_sessions'] + res['missing_darush']
+        notice_items = res.get('notices', [])
         self._clear_layout(self._warn_lay)
-        if warn_items:
+        if warn_items or notice_items:
             hdr_row = QHBoxLayout()
             hdr_row.setSpacing(10)
             hdr_row.addWidget(self._icon_badge('⚠️', _rgba(AMBER_TX, 0.16)))
-            hdr = QLabel(f'שימו לב — {len(warn_items)} דברים לבדוק')
+            hdr = QLabel(f'שימו לב — {len(warn_items) + len(notice_items)} דברים לבדוק')
             hdr.setStyleSheet(f'color:{AMBER_TX}; font-size:14px; font-weight:700; background:transparent;')
             hdr_row.addWidget(hdr)
             hdr_row.addStretch()
@@ -2374,6 +2404,12 @@ class MainWindow(QMainWindow):
 
             self._warn_group_widgets = []
             threshold = self._warn_collapse_threshold
+            if notice_items:
+                # Always visible, above the per-tutor groups and outside the
+                # collapse threshold — these are the "something about the files
+                # themselves needs a look" messages (a tutor who left but still
+                # has lessons, an unreadable header, …).
+                self._warn_lay.addWidget(self._build_warn_group('התראות כלליות', notice_items))
             for gi, tutor in enumerate(tutors_ordered):
                 items = sorted(groups[tutor], key=lambda x: x['date'])
                 group_w = self._build_warn_group(tutor, items)
@@ -2462,12 +2498,17 @@ class MainWindow(QMainWindow):
         glay.addLayout(head)
 
         for item in items:
-            if 'count' in item:
-                cnt = item['count']
-                word = 'שיעור' if cnt == 1 else 'שיעורים'
-                icon, text = '⬜', f"ייצוא שיטס ריק — יש {cnt} {word} בדרוש תיקון. יש למלא בייצוא."
-            else:
-                icon, text = '🔴', f"שיעור חסר בדרוש תיקון — שיעור של {item['time']} קיים בייצוא שיטס בלבד"
+            if 'date' not in item:      # a notice (see build_excel.compare)
+                icon = 'ℹ️' if item.get('level') == 'info' else '⚠️'
+                row = QLabel(f"{icon}  {item['text']}")
+                row.setWordWrap(True)
+                row.setStyleSheet(f'color:{AMBER_TX2}; font-size:12px; background:transparent;')
+                glay.addWidget(row)
+                continue
+            # Text comes from build_excel.warning_text — the same line the Excel
+            # report prints, so the preview and the report can never disagree.
+            icon = '🔴' if warning_kind(item) == 'missing_darush' else '⬜'
+            text = warning_text(item)
             row = QLabel(f"{icon}  {item['date'].strftime('%d.%m.%Y')} — {text}")
             row.setWordWrap(True)
             row.setStyleSheet(f'color:{AMBER_TX2}; font-size:12px; background:transparent;')

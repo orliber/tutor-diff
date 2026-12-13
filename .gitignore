@@ -9,6 +9,7 @@ dist/
 # virtualenvs
 venv/
 .venv/
+.venv-web/
 env/
 .env/
 
@@ -19,3 +20,7 @@ env/
 # Excel files (potentially sensitive — don't commit input/output data)
 *.xlsx
 *.xls
+
+# The Python runtime for the web app: 13 MB of third-party binaries, rebuilt by
+# `python3 web/build_web.py --runtime` (pinned version + sha256).
+web/py/
