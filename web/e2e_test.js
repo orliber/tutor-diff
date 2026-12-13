@@ -193,6 +193,18 @@ const TYPES = { '.js': 'text/javascript', '.wasm': 'application/wasm', '.html': 
   const msg = await page.inputValue('#msg-text');
   ok(msg.includes('היי יניב') && msg.includes('לא סומנה נוכחות'), 'tutor message lists the unmarked attendance');
   ok(!msg.split('\n').some((l) => l.startsWith('•') && l.includes('07.05')), 'QA#16 no line about a date the schedule has not reached yet');
+  // the same text can be handed to WhatsApp (the user picks the contact there)
+  await page.evaluate(() => { window.__opened = []; window.open = (u, t, f) => { window.__opened.push([u, t, f]); return null; }; });
+  await tap('#msg-wa');
+  const wa = (await page.evaluate(() => window.__opened))[0] || [];
+  ok(String(wa[0]).startsWith('https://wa.me/?text=') && decodeURIComponent(String(wa[0]).split('text=')[1] || '') === msg,
+     'tutor message: the WhatsApp button opens WhatsApp with exactly the message shown');
+  ok(wa[1] === '_blank' && String(wa[2]).includes('noopener'), 'tutor message: WhatsApp opens in a new tab, detached from this page');
+  // …including a text the user edited in the box
+  await page.fill('#msg-text', msg + '\nתודה!');
+  await tap('#msg-wa');
+  ok(decodeURIComponent(String((await page.evaluate(() => window.__opened))[1][0]).split('text=')[1]) === msg + '\nתודה!', 'tutor message: an edited text is what gets sent');
+  if (!(await page.isVisible('#dlg-msg'))) await page.click('#btn-msg');
   await page.click('#dlg-msg [data-close]');
   await page.selectOption('#f-tutor', 'סיגל אור');
   await page.click('#btn-msg');

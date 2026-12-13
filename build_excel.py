@@ -7,6 +7,7 @@ All config is discovered dynamically from the files themselves.
 import difflib, re, math
 from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.properties import PageSetupProperties
 from openpyxl.styles import PatternFill, Font, Alignment, Border, Side
 from datetime import datetime, time as dt_time
 from collections import defaultdict, Counter
@@ -845,6 +846,13 @@ def warning_kind(item):
     if item.get('kind'):
         return item['kind']
     return 'empty' if 'count' in item else 'missing_darush'
+
+
+def folded_away(item):
+    """True for a not-compared entry that the screens fold into one summary line instead
+    of listing it (today: lessons after the last filled day, by POLICY). The Excel
+    report and the accounting still carry every one of them."""
+    return POLICY['after_schedule'] == 'group' and warning_kind(item) == 'after_schedule'
 
 
 def format_student_attendance(name, attendance):
@@ -2182,6 +2190,14 @@ def build_report(differences, tutor_full_map, date_range_str, output_path,
             c.fill = sfill('FFE8EEF4')
             c.alignment = align('center', False)
             c.border = THIN
+
+        # A long list that is scrolled and printed: the title and the column headers
+        # stay in view, and a printout is one page wide with the headers on every page.
+        ws.freeze_panes = 'A4'
+        ws.print_title_rows = '1:3'
+        ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+        ws.page_setup.fitToWidth = 1
+        ws.page_setup.fitToHeight = 0
 
         td = defaultdict(list)
         for d in sheet_diffs: td[d['tutor']].append(d)

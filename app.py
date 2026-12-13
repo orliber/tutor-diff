@@ -34,7 +34,7 @@ from PyQt6.QtGui import (
 
 from openpyxl import load_workbook
 from build_excel import (
-    compare, build_report, fix_xlsx, warning_text, warning_kind, date_range_from_filename,
+    compare, build_report, fix_xlsx, warning_text, warning_kind, folded_away, date_range_from_filename,
     input_problem,
     BRANCH_COLORS, BRANCHES_ORDER, MATH_TUTORS, ENG_TUTORS,
     GAP_ADD, GAP_REMOVE, GAP_MARK_RED, GAP_MARK_GREEN, GAP_UNMARKED, GAP_NOT_IN_SYS,
@@ -1239,7 +1239,8 @@ class Worker(QThread):
             eng_count      = len([d for d in diffs if d['subject'] == 'אנגלית'])
             mark_count     = len([d for d in diffs if d['type'] in (GAP_MARK_RED, GAP_MARK_GREEN)])
             unmarked_count = len([d for d in diffs if d['type'] == GAP_UNMARKED])
-            warnings_count = len(empty_sessions) + len(missing_darush) + len(blocking_notices)
+            warnings_count = (len([e for e in empty_sessions if not folded_away(e)])
+                              + len(missing_darush) + len(blocking_notices))
             add_count      = len([d for d in diffs if d['type'] == GAP_ADD])
             remove_count   = len([d for d in diffs if d['type'] in (GAP_REMOVE, GAP_NOT_IN_SYS)])
             self.progress.emit(100)
@@ -1445,7 +1446,8 @@ class MainWindow(QMainWindow):
             return
         warn_n = 0
         if self._last:
-            warn_n = (len(self._last['empty_sessions']) + len(self._last['missing_darush'])
+            warn_n = (len([e for e in self._last['empty_sessions'] if not folded_away(e)])
+                      + len(self._last['missing_darush'])
                       + len([n for n in self._last.get('notices', []) if n.get('level') != 'info']))
         self._preview_badge.setText(str(warn_n))
         self._preview_badge.setVisible(warn_n > 0 and self.stack.currentIndex() != 1)
@@ -2392,7 +2394,9 @@ class MainWindow(QMainWindow):
         self._preview_summary_lay.addWidget(
             self._stat_card(pending_n, 'ממתינים לסימון נוכחות', AMBER_SOFT, AMBER_BD, AMBER_TX2))
 
-        warn_items = res['empty_sessions'] + res['missing_darush']
+        # Lessons after the last filled day are one line (the 'after_schedule' notice),
+        # like in the browser app — not one warning each.
+        warn_items = [e for e in res['empty_sessions'] if not folded_away(e)] + res['missing_darush']
         notice_items = res.get('notices', [])
         self._clear_layout(self._warn_lay)
         if warn_items or notice_items:

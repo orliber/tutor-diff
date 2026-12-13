@@ -368,7 +368,7 @@ textarea.msg { width: 100%; min-height: 220px; border: 1px solid var(--line-stro
 <dialog id="dlg-msg" aria-labelledby="dlg-msg-title">
   <div class="dlg-head"><h2 id="dlg-msg-title">הודעה למתרגל</h2><button class="btn quiet small" type="button" data-close>סגירה</button></div>
   <div class="dlg-body"><textarea class="msg" id="msg-text" dir="rtl" aria-label="נוסח ההודעה"></textarea></div>
-  <div class="dlg-foot"><button class="btn primary" type="button" id="msg-copy">העתקה</button></div>
+  <div class="dlg-foot"><button class="btn" type="button" id="msg-wa" title="פותח את וואטסאפ עם ההודעה; את איש הקשר בוחרים שם">שליחה בוואטסאפ</button><button class="btn primary" type="button" id="msg-copy">העתקה</button></div>
 </dialog>
 <div class="dropveil" id="dropveil" hidden><div>שחררו את הקבצים כאן</div></div>
 <div class="busy" id="busy" hidden><div><span>משווה את הקבצים…</span><small>זה לוקח כמה שניות</small></div></div>
@@ -1236,6 +1236,12 @@ $("msg-copy").addEventListener("click", async () => {
   const ta = $("msg-text");
   try { await navigator.clipboard.writeText(ta.value); toast("ההודעה הועתקה"); $("dlg-msg").close(); }
   catch (_) { ta.focus(); ta.select(); toast("סמנו והעתיקו את הטקסט ידנית"); }
+});
+$("msg-wa").addEventListener("click", () => {
+  // Nothing is sent from here: WhatsApp opens with the text, and the user picks the contact and sends.
+  const text = $("msg-text").value;
+  if (!text.trim()) { toast("אין מה לשלוח: ההודעה ריקה"); return; }
+  window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank", "noopener,noreferrer");
 });
 for (const b of document.querySelectorAll("[data-close]")) b.addEventListener("click", () => b.closest("dialog").close());
 let dragDepth = 0;

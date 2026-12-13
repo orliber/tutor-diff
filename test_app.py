@@ -1214,6 +1214,50 @@ class TestNewGapTypesInUI(_IsolatedMainWindowTestCase):
         self.win._update_nav_badge()
         self.assertEqual(self.win._preview_badge.text(), '4')
 
+    def _later(self, day):
+        return {'kind': 'after_schedule', 'date': datetime(2026, 5, day), 'tutor': 'ינון לוי',
+                'canon': 'ינון', 'subject': 'מתמטיקה', 'location': None, 'count': 1,
+                'times': ['16:00'], 'filled_until': datetime(2026, 5, 10)}
+
+    def test_lessons_after_the_schedule_are_one_line_not_one_warning_each(self):
+        # The browser app folds them into one line; here every one was its own warning,
+        # so a schedule that covers a week of the month buried the real gaps under
+        # hundreds of "not compared yet" rows.
+        note = ('3 שיעורים בדרוש תיקון הם בתאריכים שהשיבוץ עוד לא מכסה (אחרי 10.05.2026, '
+                'היום האחרון שסומנה בו נוכחות בשיבוץ) ולא הושוו.')
+        res = {
+            'diffs': [], 'drange': '01.05.2026 — 31.05.2026',
+            'empty_sessions': [self._later(11), self._later(12), self._later(13),
+                               {'kind': 'empty', 'date': datetime(2026, 5, 4), 'tutor': 'ינון לוי',
+                                'canon': 'ינון', 'subject': 'מתמטיקה', 'location': None, 'count': 1}],
+            'missing_darush': [],
+            'notices': [{'kind': 'after_schedule', 'level': 'info', 'text': note}],
+            'add': 0, 'remove': 0, 'mark': 0, 'warnings': 1, 'output': '', 'math': 0, 'eng': 0,
+        }
+        self.win._populate_preview(res)
+        text = ' ## '.join(self._labels(self.win._warn_banner))
+        self.assertIn('04.05.2026 — העמודה בייצוא שיטס ריקה', text)
+        self.assertIn(note, text)
+        for day in ('11.05.2026', '12.05.2026', '13.05.2026'):
+            self.assertNotIn(day + ' —', text)
+        self.assertIn('שימו לב — 2 דברים לבדוק', text)
+        self.win._last = res
+        self.win._preview_badge = self.win._preview_badge or __import__('PyQt6.QtWidgets').QtWidgets.QLabel()
+        self.win._update_nav_badge()
+        self.assertEqual(self.win._preview_badge.text(), '1')
+
+    def test_the_other_recorded_choice_lists_every_lesson(self):
+        import build_excel as be
+        old = be.POLICY['after_schedule']; be.POLICY['after_schedule'] = 'show'
+        self.addCleanup(be.POLICY.__setitem__, 'after_schedule', old)
+        res = {'diffs': [], 'drange': '', 'empty_sessions': [self._later(11), self._later(12)],
+               'missing_darush': [], 'notices': [],
+               'add': 0, 'remove': 0, 'mark': 0, 'warnings': 2, 'output': '', 'math': 0, 'eng': 0}
+        self.win._populate_preview(res)
+        text = ' ## '.join(self._labels(self.win._warn_banner))
+        self.assertIn('11.05.2026 —', text)
+        self.assertIn('12.05.2026 —', text)
+
     def test_settings_roster_reflects_the_current_tutors(self):
         for name in ('ינון', 'אביבית'):
             self.assertIn(name, appmod.MATH_TUTORS)

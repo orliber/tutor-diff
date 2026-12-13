@@ -3600,6 +3600,22 @@ class TestQA15ExcelBranchLegend(unittest.TestCase):
             self.assertEqual(ws.cell(row_of[branch], 4).fill.fgColor.rgb, data_fill[branch], branch)
 
 
+class TestExcelSheetIsEasyToWorkWith(TestQA15ExcelBranchLegend):
+    """The report is a long list that the office scrolls through and prints."""
+
+    def test_the_header_stays_in_view_while_scrolling(self):
+        ws = self._sheet()
+        self.assertEqual(ws.cell(3, 5).value, 'הערות')
+        self.assertEqual(ws.freeze_panes, 'A4')
+
+    def test_it_prints_one_page_wide_with_the_header_on_every_page(self):
+        ws = self._sheet()
+        self.assertTrue(ws.sheet_properties.pageSetUpPr.fitToPage)
+        self.assertEqual(ws.page_setup.fitToWidth, 1)
+        self.assertEqual(ws.page_setup.fitToHeight, 0)       # as many pages long as needed
+        self.assertEqual(ws.print_title_rows, '$1:$3')
+
+
 class TestQAStudentNamedLikeABranch(unittest.TestCase):
     """A student whose first name is a branch word (אסף, מתן, יצחק, עמי, עוז) used to be
     invisible in both files — so no gap of theirs could ever reach the report."""
