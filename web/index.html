@@ -149,7 +149,9 @@ button.tile:hover { border-color: var(--line-strong); box-shadow: var(--shadow);
 .tag.flag { background: var(--attend-bg); color: var(--attend); }
 
 /* ── home ── */
-.home { max-width: 620px !important; padding-top: 28px; text-align: center; }
+/* the home screen is one small column: it sits in the middle of the free area, both ways */
+.home { max-width: 620px !important; margin-inline: auto; text-align: center;
+  min-height: calc(100vh - 92px); display: flex; flex-direction: column; justify-content: center; }
 .home h1 { font-size: 34px; font-weight: 700; }
 .home .lead { color: var(--ink-2); margin-top: 8px; font-size: 17px; }
 .steps { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 26px 0 22px; list-style: none; padding: 0; color: var(--muted); font-weight: 600; font-size: 15px; }
@@ -310,6 +312,7 @@ textarea.msg { width: 100%; min-height: 220px; border: 1px solid var(--line-stro
   .grid2, .lists { grid-template-columns: minmax(0, 1fr); }
   .head h1 { font-size: 25px; }
   .home h1 { font-size: 27px; }
+  .home { min-height: 0; display: block; }
 }
 @media (max-width: 560px) {
   .pair { grid-template-columns: minmax(0, 1fr); }
