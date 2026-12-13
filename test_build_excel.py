@@ -554,6 +554,14 @@ class TestNameCleaning(unittest.TestCase):
     def test_strips_parenthetical_note(self):
         self.assertEqual(be.clean_student_name('יעל קורדובר (לא נכנסת למערכת)'), 'יעל קורדובר')
 
+    def test_zoom_before_the_name_is_dropped_and_the_name_kept(self):
+        self.assertEqual(be.clean_student_name('זום נועם- השלמה'), 'נועם')
+        self.assertEqual(be.clean_student_name('זום דנה לוי'), 'דנה לוי')
+        self.assertEqual(be.clean_student_name('דנה לוי זום'), 'דנה לוי')
+        self.assertEqual(be.clean_student_name('זום'), '')
+        self.assertEqual(be.clean_student_name('זום ח'), '')
+        self.assertEqual(be.clean_student_name('דנה לוי השלמה'), 'דנה לוי')
+
     def test_noise_word_mid_name_truncates(self):
         # Decision #3: documented, accepted limitation — NOT a bug to fix.
         self.assertEqual(be.clean_student_name('גיל עוז'), 'גיל')
@@ -570,7 +578,7 @@ class TestNameCleaning(unittest.TestCase):
 
     def test_a_branch_word_that_is_not_followed_by_a_name_is_still_a_note(self):
         for note in ('מתן', 'אסף', 'עמי אסף', 'מתן זום', 'אסף 5.1', 'יצחק ט', 'ניצני עוז',
-                     'זום דני לוי', 'תל מונד דני לוי', 'צורן דני לוי'):
+                     'תל מונד דני לוי', 'צורן דני לוי'):
             self.assertEqual(be.clean_student_name(note), '', note)
 
     def test_a_note_about_moving_up_a_grade_is_not_part_of_the_name(self):
@@ -3252,6 +3260,29 @@ class TestQA3AfterTheSchedule(unittest.TestCase):
         self.assertEqual(got[(17, 'אלכס')], ('gaps', None))
         self.assertEqual([d['type'] for d in res.differences if d['date'].day == 17], [be.GAP_UNMARKED])
 
+    def test_a_tutor_who_did_fill_that_later_day_keeps_the_missing_lesson_as_a_gap(self):
+        # Found by re-running the independent check on the real files: after the last
+        # day with marked attendance, a tutor had already typed two lessons for a later
+        # day, and דרוש תיקון listed a THIRD lesson for that tutor that day. The two were
+        # compared, the third was hidden as "after the schedule". But for this tutor the
+        # schedule does cover that day — the lesson is missing from it, and that is a gap.
+        wb1, wb2 = self._files()
+        ws1, ws2 = wb1.active, wb2['שבוע1']
+        ws1.cell(7, 6, '18:00'); ws1.cell(8, 6, 'גיא מור')      # 17.05 יניב: a second lesson
+        ws2.cell(1, 5, 'יום ראשון 17.05.2026')
+        ws2.cell(2, 5, 'יניב - צורן'); ws2.cell(4, 5, '16:00'); ws2.cell(5, 5, 'מאיה כץ')  # no colour
+        res = run(wb1, wb2)
+        self.assertEqual(res.accounting['filled_until'], '2026-05-12')
+        got = {(sx['date'].day, sx['time']): (sx['status'], sx['reason'])
+               for sx in res.sessions if sx['canon'] == 'יניב'}
+        self.assertEqual(got[(17, '16:00')], ('gaps', None))
+        self.assertEqual(got[(17, '18:00')], ('only_darush', None))
+        self.assertEqual([(d['date'].day, d['time'], d['student']) for d in res.differences
+                          if d['type'] == be.GAP_REMOVE], [(17, '18:00', 'גיא מור')])
+        # the day he has NOT filled stays "after the schedule"
+        self.assertEqual(got[(13, '16:00')], ('not_compared', 'after_schedule'))
+        self.assertTrue(res.accounting['balanced'])
+
     def test_without_any_attendance_mark_the_last_day_with_names_counts(self):
         wb1 = make_darush_wb([
             {'date': '10.05.2026', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
@@ -3606,6 +3637,81 @@ class TestQAStudentNamedLikeABranch(unittest.TestCase):
     def test_a_branch_note_in_a_student_row_is_still_not_a_student(self):
         res = run(*self._wbs(['דני לוי'], ['דני לוי', 'מתן', 'עמי אסף', 'אסף זום']))
         self.assertEqual(res.differences, [])
+
+
+class TestMarkedCellsAreNeverDroppedSilently(unittest.TestCase):
+    """Found by re-running the independent check on the real files: a cell the tutor
+    coloured as "came" / "did not come" is a student by the tutor's own marking. Two
+    ways of writing it made the student vanish without a word — and then the report
+    told the office to REMOVE a lesson that took place."""
+
+    LONG = 'מאיה גפן - לא הגיעה לשיעור כי המשפחה עוד לא חידשה את המנוי לחודש הבא'
+
+    def _run(self, schedule_rows, darush_names):
+        wb1 = make_darush_wb([{'date': '10.05.2026', 'tutor': 'יניב כהן',
+                               'rows': [('T', '16:00')] + [('S', n) for n in darush_names]}])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00')] + schedule_rows}]}])
+        return run(wb1, wb2)
+
+    def _unread(self, res):
+        return [n for n in res.notices if 'תוכן לא מזוהה' in n['text']]
+
+    def test_zoom_written_before_the_name(self):
+        self.assertTrue(len(self.LONG) > 50)
+        res = self._run([('S', 'דני לוי'), ('S', 'זום נועם שדה- השלמה')], ['דני לוי', 'נועם שדה'])
+        self.assertEqual(res.differences, [])
+        self.assertEqual([sx['status'] for sx in res.sessions], ['match'])
+        # …and when the system does not have that student, it is a student to add
+        res = self._run([('S', 'דני לוי'), ('S', 'זום נועם שדה- השלמה')], ['דני לוי'])
+        self.assertEqual([(d['type'], d['student']) for d in res.differences], [(be.GAP_ADD, 'נועם שדה')])
+
+    def test_the_word_alone_is_still_a_note(self):
+        res = self._run([('S', 'דני לוי'), ('S', 'זום', None)], ['דני לוי'])
+        self.assertEqual(res.differences, [])
+        self.assertEqual(self._unread(res), [])
+
+    def test_a_marked_cell_with_a_long_note_is_still_a_student(self):
+        res = self._run([('S', 'דני לוי'), ('S', self.LONG, RED)], ['דני לוי'])
+        self.assertEqual([(d['type'], d['student'], d['attendance']) for d in res.differences],
+                         [(be.GAP_ADD, 'מאיה גפן', 'לא הגיע')])
+        res = self._run([('S', 'דני לוי'), ('S', self.LONG, GREEN)], ['דני לוי', 'מאיה גפן'])
+        self.assertEqual(res.differences, [])
+        # the note may also come in brackets or on a second line
+        for cell in ('מאיה גפן (ט) רשומה בשעה אחרת כי המערכת לא נותנת לי להזיז אותה לכאן',
+                     'מאיה גפן-יב\nלא רשומה כי המערכת לא מאפשרת לי להוסיף אותה כרגע בכלל'):
+            self.assertTrue(len(cell) > 50)
+            res = self._run([('S', 'דני לוי'), ('S', cell)], ['דני לוי'])
+            self.assertEqual([(d['type'], d['student']) for d in res.differences],
+                             [(be.GAP_ADD, 'מאיה גפן')], cell)
+
+    def test_a_long_note_with_no_mark_stays_a_note(self):
+        res = self._run([('S', 'דני לוי'), ('S', self.LONG, None)], ['דני לוי'])
+        self.assertEqual(res.differences, [])
+        self.assertEqual(self._unread(res), [])
+
+    def test_a_marked_cell_that_gives_no_name_is_reported_not_dropped(self):
+        for cell in ('תל מונד', 'יצחק',
+                     'עד סוף החודש לא מגיעים לשיעורים בגלל טיול שנתי ומחנה קיץ של התנועה'):
+            res = self._run([('S', 'דני לוי'), ('S', cell, GREEN)], ['דני לוי'])
+            self.assertEqual(res.differences, [], cell)
+            note = self._unread(res)
+            self.assertEqual(len(note), 1, cell)
+            self.assertIn('A6', note[0]['text'])
+            self.assertIn('מסומן', note[0]['text'])
+
+    def test_a_struck_marked_cell_is_still_skipped(self):
+        wb1 = make_darush_wb([{'date': '10.05.2026', 'tutor': 'יניב כהן',
+                               'rows': [('T', '16:00'), ('S', 'דני לוי')]}])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', self.LONG, RED)]}]}])
+        from openpyxl.styles import Font
+        wb2['שבוע1'].cell(6, 1).font = Font(strike=True)
+        res = run(wb1, wb2)
+        self.assertEqual(res.differences, [])
+        self.assertEqual(self._unread(res), [])
 
 
 class TestQA9MovedAndDoubled(unittest.TestCase):

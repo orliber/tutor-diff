@@ -72,6 +72,7 @@ NOISE_WORDS = {
     'בית','יצחק','שרונה','גאולים','ירקון','צורן','זום','רופין','חגור','מתן',
     'תל','מונד','אלתרמן','ניצני','עוז','עמי','אסף',
     'עולה','עולים',          # "… עולה לח": a note about next year's grade
+    'השלמה','שיעור',         # "… השלמה", "שיעור השלמה ביום שלישי": a make-up lesson note
 }
 
 # The NOISE_WORDS that are also ordinary first names. At the START of a cell, followed
@@ -241,6 +242,12 @@ def clean_student_name(raw):
             nxt = next((x.strip("'-,.") for x in words[i + 1:] if x.strip("'-,.")), '')
             if nxt and not stops(nxt) and re.search(r'[א-תA-Za-z]{2,}', nxt):
                 name_words.append(word)
+                continue
+        if not name_words and w == 'זום':
+            # 'זום דנה לוי': HOW the student joins, written before the name. (After the
+            # name, or alone, it is a note like any other branch word.)
+            nxt = next((x.strip("'-,.") for x in words[i + 1:] if x.strip("'-,.")), '')
+            if nxt and not stops(nxt) and re.search(r'[א-תA-Za-z]{2,}', nxt):
                 continue
         if w in HEBREW_GRADES: break
         if re.search(r'\d', w): break
@@ -446,6 +453,25 @@ def bad_time_hint(val):
         return f'{hh:02d}:{mm:02d}'
     return ''
 
+def name_from_long_cell(raw):
+    """The student's name out of a cell that is a name followed by a long note
+    ('דנה לוי - לא הגיעה כי …', 'דנה לוי (ט) רשומה בשעה אחרת …'). Only used for a cell
+    the tutor coloured as attendance: the colour says it is a student, the length says
+    most of it is a note. '' when no name can be told apart."""
+    head = re.split(r'\s[-–]\s|[\n(,:]', str(raw).strip(), maxsplit=1)[0]
+    name = clean_student_name(head)
+    words = name.split()
+    if len(words) > 4 or len(name) > 30:
+        name = ' '.join(words[:2])
+    return name
+
+def stray_tail(st):
+    """The end of the notice about a cell that was not read as a student."""
+    if st.get('marked'):
+        return ('התא מסומן בצבע של נוכחות, אך לא נמצא בו שם תלמיד. '
+                'לא נכלל בהשוואה — יש לבדוק ידנית.')
+    return 'לא נקרא כשם תלמיד ולא נכלל בהשוואה.'
+
 def stray_text(raw, name):
     """True when a cell in a student row cannot be a student's name: fewer than two
     letters ('a', 'א'), two characters with no Hebrew in them ('ab'), or a symbol or
@@ -554,10 +580,19 @@ def parse_column(ws, col, start_row, first_time='', first_subject=None, strip_sy
                     # darush: flag explicitly so the diff shows 'להזין למערכת'.
                     put(extracted, cell_attendance(cell) if strip_sys_note else 'לא מתעדכן', row)
                 continue
-            if len(vs) > 50: continue
-            name = clean_student_name(vs)
+            struck = bool(cell.font and getattr(cell.font, 'strike', False))
+            marked = cell_attendance(cell) in ('הגיע', 'לא הגיע')
+            if len(vs) > 50:
+                # A long cell is a note — unless the tutor coloured it as attendance:
+                # then it is a student with a note after the name, and dropping it
+                # would hide a student (and make the lesson look like one to remove).
+                if not marked or struck:
+                    continue
+                name = name_from_long_cell(vs)
+            else:
+                name = clean_student_name(vs)
             # Skip: strikethrough text — student notified absence in advance
-            if cell.font and getattr(cell.font, 'strike', False):
+            if struck:
                 continue
             if stray_text(vs, name):
                 # not a name, and not `last_row` either: a stray dot between two names
@@ -565,6 +600,10 @@ def parse_column(ws, col, start_row, first_time='', first_subject=None, strip_sy
                 stray.append({'cell': cell.coordinate, 'value': vs})
                 continue
             if not name:  # empty after cleaning
+                if marked:
+                    # coloured as attendance, yet no name in it: say so, never drop it
+                    stray.append({'cell': cell.coordinate, 'marked': True,
+                                  'value': vs if len(vs) <= 40 else vs[:40] + '…'})
                 continue
             put(name, cell_attendance(cell), row)
         finally:
@@ -1087,7 +1126,7 @@ def compare(wb1, wb2, date_range=None):
             for st in pc['stray']:
                 notice('data', f"דרוש תיקון: תוכן לא מזוהה בעמודה של {tf} בתאריך "
                                f"{date_obj.strftime('%d.%m.%Y')} (תא {st['cell']}): "
-                               f"'{st['value']}' — לא נקרא כשם תלמיד ולא נכלל בהשוואה.",
+                               f"'{st['value']}' — {stray_tail(st)}",
                        tutor=tf, canon=t1)
             orphans = [n for b in pc['blocks'] for n in b['students'] if not is_junk(n)]
             if orphans:
@@ -1395,7 +1434,7 @@ def compare(wb1, wb2, date_range=None):
         for st in pc['stray']:
             notice('data', f"ייצוא שיטס: תוכן לא מזוהה בעמודה של {col_tutor(col)} בתאריך "
                            f"{col['date'].strftime('%d.%m.%Y')} ({where(col, st['cell'])}): "
-                           f"'{st['value']}' — לא נקרא כשם תלמיד ולא נכלל בהשוואה.",
+                           f"'{st['value']}' — {stray_tail(st)}",
                    tutor=col_tutor(col), canon=col['fallback'])
         for blk in pc['blocks']:
             sts = {n: a for n, a in blk['students'].items() if not is_junk(n)}
@@ -1697,7 +1736,8 @@ def compare(wb1, wb2, date_range=None):
     #   'cancelled'      the column header says so (→ "להסיר", or 'check' by POLICY)
     #   'timeless'       the tutor's column holds names with no time that fit no lesson
     #   'ambiguous'      two tutors share the first name and the header does not say who
-    #   'after_schedule' the date is after the last day anyone filled in the schedule
+    #   'after_schedule' the date is after the last day anyone filled in the schedule,
+    #                    and this tutor has written nothing for it yet
     #   'empty'          the tutor's column is empty on a day the schedule is filled past
     #   'no_sheet'       the schedule has no column at all for that date
     day_items = {}   # (kind, date, canon, subject) → entry of empty_sessions
@@ -1766,7 +1806,10 @@ def compare(wb1, wb2, date_range=None):
             skip('timeless')
         elif first_of(canon) in namesakes and (date_obj, first_of(canon)) in ambiguous_days:
             skip('ambiguous')
-        elif after:
+        elif after and not st.get('live'):
+            # Only while the tutor has written nothing for that day. Once their column
+            # holds lessons for it, the schedule does cover the day for them, and a
+            # lesson of theirs that is missing from it is a gap like on any other day.
             skip('after_schedule')
         elif st.get('empty'):
             remove_all('empty') if POLICY['empty_past_column'] == 'remove' else skip('empty')
