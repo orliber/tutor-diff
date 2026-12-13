@@ -530,18 +530,38 @@ class ComparisonResult:
     notices                 things a human must look at that are not a single lesson:
                             former / unknown tutors in the files, unreadable headers,
                             names with no lesson time, …
+    sessions                THE LEDGER: one record for every lesson found in either file
+                            inside the checked period — also the ones with nothing to
+                            fix. Each has a status:
+                              'match'        in both files, nothing to fix
+                              'gaps'         in both files, with student/attendance gaps
+                              'only_yitzua'  only in ייצוא שיטס
+                              'only_darush'  only in דרוש תיקון
+                              'not_compared' in דרוש תיקון, ייצוא column empty / no column
+                              'ignored'      a time slot holding only debris (no lesson)
+                            and, for lessons in both files, HOW they were paired
+                            ('exact' / 'fuzzy_time' / 'fuzzy_tutor') and the full roster
+                            with each student's state on both sides.
+    accounting              lesson counts per file and per status, and 'balanced': every
+                            lesson of each file is in exactly one status. Computed from
+                            two independent sources (the parsed files vs. the ledger), so
+                            it is a real check that no lesson fell between the cracks.
     """
     __slots__ = ('differences', 'tutor_full_map', 'date_range_str',
-                 'empty_sessions', 'missing_darush_sessions', 'notices')
+                 'empty_sessions', 'missing_darush_sessions', 'notices',
+                 'sessions', 'accounting')
 
     def __init__(self, differences, tutor_full_map, date_range_str,
-                 empty_sessions, missing_darush_sessions, notices):
+                 empty_sessions, missing_darush_sessions, notices,
+                 sessions=None, accounting=None):
         self.differences = differences
         self.tutor_full_map = tutor_full_map
         self.date_range_str = date_range_str
         self.empty_sessions = empty_sessions
         self.missing_darush_sessions = missing_darush_sessions
         self.notices = notices
+        self.sessions = sessions if sessions is not None else []
+        self.accounting = accounting if accounting is not None else {}
 
     def as_tuple(self):
         return (self.differences, self.tutor_full_map, self.date_range_str,
@@ -831,12 +851,34 @@ def compare(wb1, wb2, date_range=None):
     missing_darush_sessions = []
     processed_darush_keys = set()
     resolved_key = [None] * len(yitzua)
+    resolved_how = [None] * len(yitzua)    # 'exact' | 'fuzzy_tutor' | 'fuzzy_time'
+    sessions = []                          # the ledger — see ComparisonResult
+
+    def ledger(status, date, canon, tutor, time, subject, location, students,
+               match=None, darush_time=None, reason=None):
+        sessions.append({'status': status, 'date': date, 'canon': canon, 'tutor': tutor,
+                         'time': time, 'darush_time': darush_time, 'subject': subject,
+                         'location': location, 'match': match, 'reason': reason,
+                         'in_yitzua': status in ('match', 'gaps', 'only_yitzua') or reason == 'yitzua',
+                         'in_darush': status in ('match', 'gaps', 'only_darush', 'not_compared')
+                                      or reason == 'darush',
+                         'students': students})
+
+    def roster_one_side(sts, side):
+        """Ledger roster of a lesson that exists in one file only."""
+        return [{'name': n, 'darush_name': n if side == 'darush' else None,
+                 'in_yitzua': side == 'yitzua', 'in_darush': side == 'darush',
+                 'attendance': a if side == 'yitzua' else None,
+                 'darush_attendance': a if side == 'darush' else None,
+                 'name_match': None, 'gap': None}
+                for n, a in sts.items() if not is_junk(n)]
 
     for i, sy in enumerate(yitzua):
         key = (sy['date'], sy['canon'], sy['time'])
         if key in darush:
             processed_darush_keys.add(key)
             resolved_key[i] = key
+            resolved_how[i] = 'exact'
 
     for i, sy in enumerate(yitzua):
         if resolved_key[i] is not None:
@@ -847,6 +889,7 @@ def compare(wb1, wb2, date_range=None):
         # שיר that is missing from דרוש תיקון would be compared against (and attributed
         # to) שירי's lesson at the same hour, corrupting both tutors' gaps.
         alts = {}
+        how = 'fuzzy_tutor'
         if sy['canon'] not in known_canons:
             alts = {k: v for k, v in darush.items()
                     if k not in processed_darush_keys and
@@ -858,6 +901,7 @@ def compare(wb1, wb2, date_range=None):
         if len({k[1] for k in alts}) > 1:
             alts = {}
         if not alts:
+            how = 'fuzzy_time'
             # Try fuzzy time (±30 min) + exact canon; pick closest match
             sy_min = _time_to_min(sy['time'])
             alts = {k: v for k, v in darush.items()
@@ -872,8 +916,14 @@ def compare(wb1, wb2, date_range=None):
             # a new tutor's lesson that was never entered into the system went unseen.)
             students = {n: a for n, a in sy['students'].items() if not is_junk(n)}
             if not students:
-                continue   # nothing but formula/location debris under that time — no lesson
+                # nothing but formula/location debris under that time — no lesson
+                ledger('ignored', sy['date'], sy['canon'], sy['tutor'], sy['time'],
+                       sy['subject'], sy['location'], [], reason='yitzua')
+                continue
             tutor_full_map.setdefault(sy['canon'], sy['canon'])
+            ledger('only_yitzua', sy['date'], sy['canon'], tutor_full_map[sy['canon']],
+                   sy['time'], sy['subject'], sy['location'],
+                   roster_one_side(students, 'yitzua'))
             missing_darush_sessions.append({
                 'kind': 'missing_darush',
                 'date': sy['date'], 'canon': sy['canon'],
@@ -885,6 +935,7 @@ def compare(wb1, wb2, date_range=None):
         key = min(alts, key=lambda k: abs(_time_to_min(k[2]) - _time_to_min(sy['time'])))
         processed_darush_keys.add(key)
         resolved_key[i] = key
+        resolved_how[i] = how
 
     for i, sy in enumerate(yitzua):
         key = resolved_key[i]
@@ -903,27 +954,46 @@ def compare(wb1, wb2, date_range=None):
         d_sts = darush[key]
         y_sts = sy['students']
 
+        # When the lesson was paired by the ±30 min tolerance, the two files disagree on
+        # the hour. Keep דרוש תיקון's hour on every gap so the report can say so, rather
+        # than leave the reader hunting for a "16:20" lesson that the system calls 16:00.
+        darush_time = key[2] if key[2] != sy['time'] else None
+        roster = []      # ledger roster of this lesson
+        n_before = len(differences)
+
         def add_diff(gap_type, student, attendance=None):
-            differences.append({'tutor': tutor_disp, 'date': sy['date'], 'time': sy['time'],
-                                 'type': gap_type, 'student': student,
-                                 'attendance': attendance,
-                                 'subject': sy['subject'], 'location': sy['location']})
+            d = {'tutor': tutor_disp, 'date': sy['date'], 'time': sy['time'],
+                 'type': gap_type, 'student': student,
+                 'attendance': attendance,
+                 'subject': sy['subject'], 'location': sy['location']}
+            if darush_time:
+                d['darush_time'] = darush_time
+            differences.append(d)
+            return gap_type
 
         def attendance_gap(yn, dn):
             """A student who is in BOTH files can still be a gap, on attendance alone."""
             y_att, d_att = y_sts[yn], d_sts.get(dn)
             if y_att == 'לא הגיע' and d_att == 'הגיע':
                 # Student absent in yitzua but marked present in darush → needs correction
-                add_diff(GAP_MARK_RED, dn)
+                return add_diff(GAP_MARK_RED, dn)
             elif y_att == 'הגיע' and d_att == 'לא הגיע':
                 # The mirror image: attended per the tutor, absent per the system
-                add_diff(GAP_MARK_GREEN, dn)
+                return add_diff(GAP_MARK_GREEN, dn)
             elif y_att == 'לא סומן' and not is_junk(yn):
                 # The tutor never marked this student at all. Previously this was only
                 # ever shown next to students that also had to be ADDED — so a tutor
                 # whose roster matched perfectly but who marked no attendance came out
                 # as "ללא פערים".
-                add_diff(GAP_UNMARKED, yn, 'לא סומן')
+                return add_diff(GAP_UNMARKED, yn, 'לא סומן')
+            return None
+
+        def paired(yn, dn, how):
+            gap = attendance_gap(yn, dn)
+            if not is_junk(yn):
+                roster.append({'name': yn, 'darush_name': dn, 'in_yitzua': True, 'in_darush': True,
+                               'attendance': y_sts[yn], 'darush_attendance': d_sts.get(dn),
+                               'name_match': how, 'gap': gap})
 
         md, my = set(), set()
         for yn in y_sts:
@@ -931,7 +1001,7 @@ def compare(wb1, wb2, date_range=None):
                 if dn in md: continue
                 if names_match(yn, dn):
                     md.add(dn); my.add(yn)
-                    attendance_gap(yn, dn)
+                    paired(yn, dn, 'exact' if norm(yn) == norm(dn) else 'fuzzy')
                     break
         # Targeted fallback (business decision): a yitzua student named by first name
         # only (e.g. "דנה") vs a full name in darush ("דנה לוי") never clears
@@ -948,13 +1018,22 @@ def compare(wb1, wb2, date_range=None):
             if len(cands) == 1:
                 dn = cands[0]
                 md.add(dn); my.add(yn)
-                attendance_gap(yn, dn)
+                paired(yn, dn, 'first_name')
         for yn in y_sts:
             if yn not in my and not is_junk(yn):
-                add_diff(GAP_ADD, yn, y_sts[yn])
+                gap = add_diff(GAP_ADD, yn, y_sts[yn])
+                roster.append({'name': yn, 'darush_name': None, 'in_yitzua': True, 'in_darush': False,
+                               'attendance': y_sts[yn], 'darush_attendance': None,
+                               'name_match': None, 'gap': gap})
         for dn in d_sts:
             if dn not in md and not is_junk(dn):
-                add_diff(GAP_NOT_IN_SYS if d_sts[dn] == 'לא מתעדכן' else GAP_REMOVE, dn)
+                gap = add_diff(GAP_NOT_IN_SYS if d_sts[dn] == 'לא מתעדכן' else GAP_REMOVE, dn)
+                roster.append({'name': dn, 'darush_name': dn, 'in_yitzua': False, 'in_darush': True,
+                               'attendance': None, 'darush_attendance': d_sts[dn],
+                               'name_match': None, 'gap': gap})
+        ledger('gaps' if len(differences) > n_before else 'match',
+               sy['date'], key[1], tutor_disp, sy['time'], sy['subject'], sy['location'],
+               roster, match=resolved_how[i], darush_time=darush_time)
 
     # ── Sessions in darush but absent from yitzua ──
     #   • the tutor's yitzua column for that day is empty  → already in empty_sessions
@@ -966,10 +1045,13 @@ def compare(wb1, wb2, date_range=None):
         if key in processed_darush_keys:
             continue
         date_obj, canon, t = key
-        if (date_obj, canon) in empty_covered:
-            continue
         d_sts = darush[key]
         full = tutor_full_map.get(canon, canon)
+        if (date_obj, canon) in empty_covered:
+            ledger('not_compared', date_obj, canon, full, t,
+                   tutor_subject(canon, darush_subject.get(key)), None,
+                   roster_one_side(d_sts, 'darush'), reason='empty')
+            continue
         # Use darush's OWN subject label when the slot has one — critical for tutors who
         # teach BOTH subjects (e.g. those in both MATH_TUTORS and ENG_TUTORS): without
         # this, tutor_subject(canon, None) always falls back to DEFAULT_SUBJECT
@@ -985,13 +1067,23 @@ def compare(wb1, wb2, date_range=None):
             # (the old behaviour) hides real lessons. One warning per tutor per date.
             if any(not is_junk(dn) for dn in d_sts):
                 no_sheet.setdefault((date_obj, canon, subj), []).append(t)
+                ledger('not_compared', date_obj, canon, full, t, subj, None,
+                       roster_one_side(d_sts, 'darush'), reason='no_sheet')
+            else:
+                ledger('ignored', date_obj, canon, full, t, subj, None, [], reason='darush')
             continue
-        for dn in d_sts:
-            if not is_junk(dn):
-                differences.append({'tutor': full, 'date': date_obj, 'time': t,
-                                     'type': GAP_NOT_IN_SYS if d_sts[dn] == 'לא מתעדכן' else GAP_REMOVE,
-                                     'student': dn, 'attendance': None,
-                                     'subject': subj, 'location': None})
+        roster = roster_one_side(d_sts, 'darush')
+        if not roster:
+            ledger('ignored', date_obj, canon, full, t, subj, None, [], reason='darush')
+            continue
+        for st in roster:
+            dn = st['name']
+            st['gap'] = GAP_NOT_IN_SYS if d_sts[dn] == 'לא מתעדכן' else GAP_REMOVE
+            differences.append({'tutor': full, 'date': date_obj, 'time': t,
+                                 'type': st['gap'],
+                                 'student': dn, 'attendance': None,
+                                 'subject': subj, 'location': None})
+        ledger('only_darush', date_obj, canon, full, t, subj, None, roster)
     for (date_obj, canon, subj), times in no_sheet.items():
         empty_sessions.append({'kind': 'no_sheet', 'date': date_obj, 'canon': canon,
                                'tutor': tutor_full_map.get(canon, canon),
@@ -1037,6 +1129,55 @@ def compare(wb1, wb2, date_range=None):
                    + ', '.join(absent) + ". אם מישהו מהם לימד — ייתכן שהשם נכתב אחרת בקבצים.",
                    level='info')
 
+    # ── A student who was simply moved ──
+    # 'להסיר' from one lesson and 'להוסיף' to another on the same day is, far more
+    # often than not, one student who changed group — not two unrelated gaps. Link the
+    # two (only when the pairing is unambiguous) so the report can say where they went.
+    adds_by_date, rems_by_date = defaultdict(list), defaultdict(list)
+    for d in differences:
+        if d['type'] == GAP_ADD: adds_by_date[d['date']].append(d)
+        elif d['type'] == GAP_REMOVE: rems_by_date[d['date']].append(d)
+    for date_obj, rems in rems_by_date.items():
+        for r in rems:
+            cands = [a for a in adds_by_date.get(date_obj, [])
+                     if (a['tutor'], a['time']) != (r['tutor'], r['time'])
+                     and names_match(a['student'], r['student'])]
+            if len(cands) != 1: continue
+            a = cands[0]
+            back = [x for x in rems if (x['tutor'], x['time']) != (a['tutor'], a['time'])
+                    and names_match(a['student'], x['student'])]
+            if len(back) != 1: continue
+            r['moved_to'] = {'tutor': a['tutor'], 'time': a['time']}
+            a['moved_from'] = {'tutor': r['tutor'], 'time': r['time']}
+
+    # ── Accounting: every lesson of each file is in exactly one status ──
+    by_status = Counter(sx['status'] for sx in sessions)
+    in_both = by_status['match'] + by_status['gaps']
+    ign_y = sum(1 for sx in sessions if sx['status'] == 'ignored' and sx['reason'] == 'yitzua')
+    ign_d = sum(1 for sx in sessions if sx['status'] == 'ignored' and sx['reason'] == 'darush')
+    accounting = {
+        'darush_lessons': len(darush),          # counted from the parsed files…
+        'yitzua_lessons': len(yitzua),
+        'match': by_status['match'],            # …and from the ledger
+        'gaps': by_status['gaps'],
+        'only_yitzua': by_status['only_yitzua'],
+        'only_darush': by_status['only_darush'],
+        'not_compared': by_status['not_compared'],
+        'ignored_yitzua': ign_y, 'ignored_darush': ign_d,
+        'fuzzy_time': sum(1 for sx in sessions if sx['match'] == 'fuzzy_time'),
+        'fuzzy_tutor': sum(1 for sx in sessions if sx['match'] == 'fuzzy_tutor'),
+    }
+    accounting['balanced'] = (
+        accounting['darush_lessons'] == in_both + by_status['only_darush']
+                                        + by_status['not_compared'] + ign_d
+        and accounting['yitzua_lessons'] == in_both + by_status['only_yitzua'] + ign_y
+        and by_status['only_yitzua'] == len(missing_darush_sessions)
+    )
+    if not accounting['balanced']:
+        notice('accounting',
+               'בדיקת המאזן נכשלה: מספר השיעורים שנקראו מהקבצים אינו שווה למספר השיעורים '
+               'שקיבלו סטטוס בדוח. ייתכן ששיעור לא נבדק — יש לפנות למפתח עם שני הקבצים.')
+
     # ── Date range ──
     all_dates = [d['date'] for d in differences if d['date']]
     all_dates += [x['date'] for x in empty_sessions] + [x['date'] for x in missing_darush_sessions]
@@ -1054,7 +1195,8 @@ def compare(wb1, wb2, date_range=None):
         date_range_str = f"{date_from} — {date_to}"
 
     return ComparisonResult(differences, tutor_full_map, date_range_str,
-                            empty_sessions, missing_darush_sessions, notices)
+                            empty_sessions, missing_darush_sessions, notices,
+                            sessions, accounting)
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # EXCEL BUILDER
@@ -1076,11 +1218,18 @@ def build_note(ds):
     by = defaultdict(list)
     for d in ds: by[d['type']].append(d)
     parts = []
+    def moved(d, key, word):
+        m = d.get(key)
+        if not m: return ''
+        who = '' if m['tutor'] == d['tutor'] else f" אצל {m['tutor'].split()[0]}"
+        return f" ({word} של {m['time']}{who})"
     if by[GAP_ADD]:
         parts.append('להוסיף את: ' + ', '.join(
-            format_student_attendance(d['student'], d.get('attendance')) for d in by[GAP_ADD]))
+            format_student_attendance(d['student'], d.get('attendance')) + moved(d, 'moved_from', 'עבר/ה מהשיעור')
+            for d in by[GAP_ADD]))
     if by[GAP_REMOVE]:
-        parts.append('להסיר את: ' + ', '.join(d['student'] for d in by[GAP_REMOVE]))
+        parts.append('להסיר את: ' + ', '.join(
+            d['student'] + moved(d, 'moved_to', 'עבר/ה לשיעור') for d in by[GAP_REMOVE]))
     if by[GAP_MARK_RED]:
         parts.append('יש לסמן באדום: ' + ', '.join('🔴 ' + d['student'] for d in by[GAP_MARK_RED]))
     if by[GAP_MARK_GREEN]:
@@ -1265,7 +1414,9 @@ def build_report(differences, tutor_full_map, date_range_str, output_path,
                 notices_written.add(id(n))
 
             for (date, t), ds in sorted(by_dt.items()):
-                note_text = f"בשיעור של {t or 'ללא שעה'} - {build_note(ds)}"
+                dt_other = next((d['darush_time'] for d in ds if d.get('darush_time')), None)
+                when = (t or 'ללא שעה') + (f" (בדרוש תיקון: {dt_other})" if dt_other else '')
+                note_text = f"בשיעור של {when} - {build_note(ds)}"
                 loc = next((d['location'] for d in ds if d['location']), None)
                 write_row(loc or '—', note_text, date.strftime('%d.%m'), name(), branch_fill(loc))
                 written['diffs'] += len(ds)

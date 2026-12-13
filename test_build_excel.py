@@ -1228,6 +1228,7 @@ def read_report(path):
 def run_and_report(testcase, wb1, wb2, date_range=None):
     """compare() + build_report() into a temp file; returns (result, report rows, counts)."""
     res = be.compare(wb1, wb2, date_range)
+    testcase.assertTrue(res.accounting['balanced'], res.accounting)
     fd, path = tempfile.mkstemp(suffix='.xlsx')
     os.close(fd)
     testcase.addCleanup(lambda: os.path.exists(path) and os.remove(path))
@@ -2575,12 +2576,296 @@ class TestNothingIsDroppedRandomized(unittest.TestCase):
                             and 'אין עמודה בייצוא שיטס' in r['note']]
                     self.assertEqual(len(rows), 1, e)
 
+                # the ledger: every lesson of either file, each with exactly one status
+                d_tutors = {k[1] for k in darush}
+                lo, hi = min(k[0] for k in darush), max(k[0] for k in darush)
+                truth = {}
+                for key in set(darush) | {k for k in yitzua if lo <= k[0] <= hi}:
+                    in_d, in_y = key in darush, key in yitzua and lo <= key[0] <= hi
+                    if in_d and in_y:
+                        status = 'both'
+                    elif in_y:
+                        status = 'only_yitzua'
+                    else:
+                        status = 'not_compared' if key[0] == skipped_date else 'only_darush'
+                    truth[key] = status
+                got = {}
+                for sx in res.sessions:
+                    key = (sx['date'], sx['canon'], sx['time'])
+                    self.assertNotIn(key, got, 'a lesson appears twice in the ledger')
+                    got[key] = 'both' if sx['status'] in ('match', 'gaps') else sx['status']
+                self.assertEqual(got, truth)
+                for sx in res.sessions:
+                    has_gap = any(st['gap'] for st in sx['students'])
+                    self.assertEqual(sx['status'] == 'gaps', has_gap and sx['status'] in ('match', 'gaps'))
+                acc = res.accounting
+                self.assertTrue(acc['balanced'])
+                self.assertEqual(acc['darush_lessons'], len(darush))
+                self.assertEqual(acc['yitzua_lessons'], sum(1 for k in yitzua if lo <= k[0] <= hi))
+                # every gap in the flat list is on exactly one ledger student, and back
+                ledger_gaps = sorted((sx['tutor'], sx['date'], sx['time'], st['gap'],
+                                      st['darush_name'] if st['gap'] in ('לסמן באדום', 'לסמן בירוק')
+                                      else st['name'])
+                                     for sx in res.sessions for st in sx['students'] if st['gap'])
+                self.assertEqual(ledger_gaps, sorted(got_diffs))
+
                 # roster notices: exactly the non-active tutors that have anything
                 present = {t.split()[0] for t in res.tutor_full_map.values()}
                 self.assertEqual({n['canon'] for n in res.notices if n['kind'] == 'former_tutor'},
                                  present & {'נגה', 'דקל'})
                 self.assertEqual({n['canon'] for n in res.notices if n['kind'] == 'unknown_tutor'},
                                  present & {'רותם'})
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# The ledger and the accounting check
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class TestLedgerAndAccounting(unittest.TestCase):
+    def _statuses(self, res):
+        return sorted((sx['canon'], sx['time'], sx['status']) for sx in res.sessions)
+
+    def test_every_lesson_gets_exactly_one_status(self):
+        wb1 = make_darush_wb([
+            {'date': D1, 'tutor': 'יניב כהן',
+             'rows': [('T', '14:00'), ('S', 'דני לוי'),              # match
+                      ('T', '16:00'), ('S', 'רון בכר'), ('S', 'טל אור'),   # gaps
+                      ('T', '18:00'), ('S', 'גיא מור')]},              # only in darush
+            {'tutor': 'סיגל אור', 'rows': [('T', '15:00'), ('S', 'נוי פז')]},   # empty column
+            {'date': D2, 'tutor': 'ינון לוי', 'rows': [('T', '15:00'), ('S', 'ליה רז')]},  # no column
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': H1, 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '14:00'), ('S', 'דני לוי'), ('T', '16:00'), ('S', 'רון בכר'),
+                      ('T', '20:00'), ('S', 'אורי כץ')]},              # only in yitzua
+            {'tutor_loc': 'סיגל - זום', 'rows': [('T', '15:00')]},
+        ]}])
+        res = be.compare(wb1, wb2)
+        self.assertEqual(self._statuses(res), sorted([
+            ('יניב', '14:00', 'match'), ('יניב', '16:00', 'gaps'), ('יניב', '18:00', 'only_darush'),
+            ('יניב', '20:00', 'only_yitzua'), ('ינון', '15:00', 'not_compared'),
+            ('סיגל', '15:00', 'not_compared')]))
+        reasons = {sx['canon']: sx['reason'] for sx in res.sessions if sx['status'] == 'not_compared'}
+        self.assertEqual(reasons, {'סיגל': 'empty', 'ינון': 'no_sheet'})
+        acc = res.accounting
+        self.assertEqual((acc['darush_lessons'], acc['yitzua_lessons']), (5, 3))
+        self.assertEqual((acc['match'], acc['gaps'], acc['only_yitzua'], acc['only_darush'],
+                          acc['not_compared']), (1, 1, 1, 1, 2))
+        self.assertTrue(acc['balanced'])
+        self.assertEqual([n for n in res.notices if n['kind'] == 'accounting'], [])
+
+    def test_matched_lesson_with_nothing_to_fix_is_in_the_ledger_with_its_roster(self):
+        wb1 = make_darush_wb([
+            {'date': D1, 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'דני לוי', GREEN)]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': H1, 'tutor_loc': 'יניב - צורן', 'rows': [('T', '16:00'), ('S', 'דני לוי', GREEN)]},
+        ]}])
+        res = be.compare(wb1, wb2)
+        self.assertEqual(res.differences, [])
+        self.assertEqual(len(res.sessions), 1)
+        sx = res.sessions[0]
+        self.assertEqual((sx['status'], sx['match'], sx['location'], sx['subject']),
+                         ('match', 'exact', 'צורן', 'מתמטיקה'))
+        self.assertEqual(sx['students'], [
+            {'name': 'דני לוי', 'darush_name': 'דני לוי', 'in_yitzua': True, 'in_darush': True,
+             'attendance': 'הגיע', 'darush_attendance': 'הגיע', 'name_match': 'exact', 'gap': None}])
+
+    def test_ledger_roster_carries_each_students_gap(self):
+        wb1 = make_darush_wb([
+            {'date': D1, 'tutor': 'יניב כהן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'עידו ברק'), ('S', 'הדס נחום', GREEN)]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': H1, 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי', None), ('S', 'תמר אזולאי'), ('S', 'הדס נחום', RED)]},
+        ]}])
+        res = be.compare(wb1, wb2)
+        gaps = {st['name']: st['gap'] for st in res.sessions[0]['students']}
+        self.assertEqual(gaps, {'דני לוי': 'לסמן נוכחות', 'תמר אזולאי': 'להוסיף',
+                                'הדס נחום': 'לסמן באדום', 'עידו ברק': 'להסיר'})
+
+    def test_how_a_lesson_and_a_student_were_paired_is_recorded(self):
+        # nothing is paired "quietly": a lesson matched on a nearby hour and a student
+        # matched on a similar / first-name-only spelling both say so in the ledger
+        wb1 = make_darush_wb([
+            {'date': D1, 'tutor': 'יניב כהן',
+             'rows': [('T', '16:00'), ('S', 'דני לבקוביץ'), ('S', 'דנה לוי'), ('S', 'רון בכר')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': H1, 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:20'), ('S', 'דני לבקוביץ'), ('S', 'דנה'), ('S', 'רון בכר')]},
+        ]}])
+        res = be.compare(wb1, wb2)
+        sx = res.sessions[0]
+        self.assertEqual((sx['status'], sx['match'], sx['time'], sx['darush_time']),
+                         ('match', 'fuzzy_time', '16:20', '16:00'))
+        self.assertEqual({st['name']: (st['darush_name'], st['name_match']) for st in sx['students']},
+                         {'דני לבקוביץ': ('דני לבקוביץ', 'exact'), 'דנה': ('דנה לוי', 'first_name'),
+                          'רון בכר': ('רון בכר', 'exact')})
+        self.assertEqual(res.accounting['fuzzy_time'], 1)
+
+    def test_fuzzy_spelling_is_recorded_as_fuzzy(self):
+        wb1 = make_darush_wb([
+            {'date': D1, 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'דני לבקוביץ')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': H1, 'tutor_loc': 'יניב - צורן', 'rows': [('T', '16:00'), ('S', 'דני לבקוביז')]},
+        ]}])
+        res = be.compare(wb1, wb2)
+        st = res.sessions[0]['students'][0]
+        self.assertEqual((st['name'], st['darush_name'], st['name_match']),
+                         ('דני לבקוביז', 'דני לבקוביץ', 'fuzzy'))
+
+    def test_tutor_name_typo_pairing_is_recorded(self):
+        wb1 = make_darush_wb([
+            {'date': D1, 'tutor': 'אביבית כהן', 'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': H1, 'tutor_loc': 'אביבי - זום', 'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+        ]}])
+        res = be.compare(wb1, wb2)
+        self.assertEqual((res.sessions[0]['match'], res.sessions[0]['tutor']),
+                         ('fuzzy_tutor', 'אביבית כהן'))
+        self.assertEqual(res.accounting['fuzzy_tutor'], 1)
+
+    def test_gaps_of_a_fuzzy_time_lesson_say_which_hour_darush_uses(self):
+        wb1 = make_darush_wb([
+            {'date': D1, 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'עידו ברק')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': H1, 'tutor_loc': 'יניב - צורן', 'rows': [('T', '16:20'), ('S', 'דני לוי')]},
+        ]}])
+        res, report, _ = run_and_report(self, wb1, wb2)
+        self.assertEqual([(d['time'], d['darush_time']) for d in res.differences], [('16:20', '16:00')])
+        self.assertIn('בשיעור של 16:20 (בדרוש תיקון: 16:00) - להסיר את: עידו ברק',
+                      notes_of(report, 'מתמטיקה', 'יניב'))
+
+    def test_exact_time_gaps_carry_no_darush_time(self):
+        wb1 = make_darush_wb([
+            {'date': D1, 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'עידו ברק')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': H1, 'tutor_loc': 'יניב - צורן', 'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+        ]}])
+        res = be.compare(wb1, wb2)
+        self.assertNotIn('darush_time', res.differences[0])
+
+    def test_debris_only_slots_are_accounted_as_ignored_on_both_sides(self):
+        wb1 = make_darush_wb([
+            {'date': D1, 'tutor': 'יניב כהן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי'), ('T', '18:00'), ('S', '=counta(B1:B9)')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': H1, 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי'), ('T', '19:00'), ('S', '=counta(A1:A9)')]},
+        ]}])
+        res = be.compare(wb1, wb2)
+        self.assertEqual(self._statuses(res), [('יניב', '16:00', 'match'), ('יניב', '18:00', 'ignored'),
+                                              ('יניב', '19:00', 'ignored')])
+        self.assertEqual((res.accounting['ignored_darush'], res.accounting['ignored_yitzua']), (1, 1))
+        self.assertTrue(res.accounting['balanced'])
+        self.assertEqual((res.differences, res.missing_darush_sessions), ([], []))
+
+    def test_balanced_on_every_scenario_of_the_new_tutor_suite(self):
+        for first, _ in NEW_TUTORS:
+            _, wb1, wb2 = TestNewTutorsBasicChecks()._scenario(first)
+            res = be.compare(wb1, wb2)
+            self.assertTrue(res.accounting['balanced'], (first, res.accounting))
+            self.assertEqual(len(res.sessions),
+                             res.accounting['match'] + res.accounting['gaps']
+                             + res.accounting['only_yitzua'] + res.accounting['only_darush']
+                             + res.accounting['not_compared'])
+
+    def test_empty_workbooks_balance_at_zero(self):
+        res = be.compare(Workbook(), make_yitzua_wb([]))
+        self.assertEqual(res.sessions, [])
+        self.assertTrue(res.accounting['balanced'])
+        self.assertEqual((res.accounting['darush_lessons'], res.accounting['yitzua_lessons']), (0, 0))
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# A student who moved between lessons
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class TestMovedStudent(unittest.TestCase):
+    def test_remove_here_and_add_there_same_day_is_linked(self):
+        wb1 = make_darush_wb([
+            {'date': D1, 'tutor': 'יניב כהן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'עידו ברק'),
+                      ('T', '18:00'), ('S', 'רון בכר')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': H1, 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי'),
+                      ('T', '18:00'), ('S', 'רון בכר'), ('S', 'עידו ברק')]},
+        ]}])
+        res, report, _ = run_and_report(self, wb1, wb2)
+        rem = by_type(res.differences, 'להסיר')[0]
+        add = by_type(res.differences, 'להוסיף')[0]
+        self.assertEqual(rem['moved_to'], {'tutor': 'יניב כהן', 'time': '18:00'})
+        self.assertEqual(add['moved_from'], {'tutor': 'יניב כהן', 'time': '16:00'})
+        note = notes_of(report, 'מתמטיקה', 'יניב')
+        self.assertIn('להסיר את: עידו ברק (עבר/ה לשיעור של 18:00)', note)
+        self.assertIn('להוסיף את: עידו ברק 🟢 (עבר/ה מהשיעור של 16:00)', note)
+
+    def test_move_to_another_tutor_names_the_tutor(self):
+        wb1 = make_darush_wb([
+            {'date': D1, 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'עידו ברק')]},
+            {'tutor': 'ינון לוי', 'rows': [('T', '16:00'), ('S', 'רון בכר')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': H1, 'tutor_loc': 'יניב - צורן', 'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+            {'tutor_loc': 'ינון - צורן', 'rows': [('T', '16:00'), ('S', 'רון בכר'), ('S', 'עידו ברק')]},
+        ]}])
+        res, report, _ = run_and_report(self, wb1, wb2)
+        self.assertIn('להסיר את: עידו ברק (עבר/ה לשיעור של 16:00 אצל ינון)',
+                      notes_of(report, 'מתמטיקה', 'יניב'))
+        self.assertIn('(עבר/ה מהשיעור של 16:00 אצל יניב)', notes_of(report, 'מתמטיקה', 'ינון'))
+
+    def test_different_days_are_not_linked(self):
+        wb1 = make_darush_wb([
+            {'date': D1, 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'עידו ברק')]},
+            {'date': D2, 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'רון בכר')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': H1, 'tutor_loc': 'יניב - צורן', 'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+            {'day_header': H2, 'tutor_loc': 'יניב - צורן', 'rows': [('T', '16:00'), ('S', 'רון בכר'), ('S', 'עידו ברק')]},
+        ]}])
+        res = be.compare(wb1, wb2)
+        self.assertFalse(any('moved_to' in d or 'moved_from' in d for d in res.differences))
+
+    def test_ambiguous_move_is_not_guessed(self):
+        # the student to remove appears as an ADD in two other lessons that day
+        wb1 = make_darush_wb([
+            {'date': D1, 'tutor': 'יניב כהן',
+             'rows': [('T', '14:00'), ('S', 'דני לוי'), ('S', 'עידו ברק'),
+                      ('T', '16:00'), ('S', 'רון בכר'), ('T', '18:00'), ('S', 'טל אור')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': H1, 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '14:00'), ('S', 'דני לוי'),
+                      ('T', '16:00'), ('S', 'רון בכר'), ('S', 'עידו ברק'),
+                      ('T', '18:00'), ('S', 'טל אור'), ('S', 'עידו ברק')]},
+        ]}])
+        res = be.compare(wb1, wb2)
+        self.assertEqual(len(by_type(res.differences, 'להוסיף')), 2)
+        self.assertFalse(any('moved_to' in d or 'moved_from' in d for d in res.differences))
+
+    def test_a_move_does_not_change_what_is_reported(self):
+        # linking is a hint only: both gaps are still there, with the same type
+        wb1 = make_darush_wb([
+            {'date': D1, 'tutor': 'יניב כהן',
+             'rows': [('T', '16:00'), ('S', 'עידו ברק'), ('T', '18:00'), ('S', 'רון בכר')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': H1, 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '18:00'), ('S', 'רון בכר'), ('S', 'עידו ברק')]},
+        ]}])
+        res = be.compare(wb1, wb2)
+        self.assertEqual(sig(res.differences),
+                         [('יניב כהן', DT1, '16:00', 'להסיר', 'עידו ברק'),
+                          ('יניב כהן', DT1, '18:00', 'להוסיף', 'עידו ברק')])
 
 
 

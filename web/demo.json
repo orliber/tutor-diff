@@ -1,0 +1,1276 @@
+{
+ "drange": "03.05.2026 — 07.05.2026",
+ "period": {
+  "from": "2026-05-03",
+  "to": "2026-05-07"
+ },
+ "sessions": [
+  {
+   "id": "2026-05-03|אביבית|15:00",
+   "date": "2026-05-03",
+   "day": "03.05",
+   "weekday": "ראשון",
+   "canon": "אביבית",
+   "tutor": "אביבית לוי",
+   "time": "15:00",
+   "darush_time": null,
+   "subject": "מתמטיקה",
+   "location": "ירקון",
+   "status": "gaps",
+   "match": "exact",
+   "reason": null,
+   "students": [
+    {
+     "name": "מאיה כץ",
+     "darush_name": "מאיה כץ",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "הדס נחום",
+     "darush_name": "הדס נחום",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "לא הגיע",
+     "darush_attendance": "הגיע",
+     "name_match": "exact",
+     "gap": "לסמן באדום",
+     "move": null
+    },
+    {
+     "name": "חנן ביטון",
+     "darush_name": null,
+     "in_yitzua": true,
+     "in_darush": false,
+     "attendance": "לא סומן",
+     "darush_attendance": null,
+     "name_match": null,
+     "gap": "להוסיף",
+     "move": null
+    },
+    {
+     "name": "עידו ברק",
+     "darush_name": "עידו ברק",
+     "in_yitzua": false,
+     "in_darush": true,
+     "attendance": null,
+     "darush_attendance": "לא סומן",
+     "name_match": null,
+     "gap": "להסיר",
+     "move": null
+    }
+   ],
+   "gap_count": 3,
+   "text": "להוסיף את: חנן ביטון ⬜יש לסמן | להסיר את: עידו ברק | יש לסמן באדום: 🔴 הדס נחום"
+  },
+  {
+   "id": "2026-05-03|יניב|16:00",
+   "date": "2026-05-03",
+   "day": "03.05",
+   "weekday": "ראשון",
+   "canon": "יניב",
+   "tutor": "יניב כהן",
+   "time": "16:00",
+   "darush_time": null,
+   "subject": "מתמטיקה",
+   "location": "צורן",
+   "status": "gaps",
+   "match": "exact",
+   "reason": null,
+   "students": [
+    {
+     "name": "דני לוי",
+     "darush_name": "דני לוי",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "לא סומן",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": "לסמן נוכחות",
+     "move": null
+    },
+    {
+     "name": "נועה שמש",
+     "darush_name": "נועה שמש",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "לא סומן",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": "לסמן נוכחות",
+     "move": null
+    },
+    {
+     "name": "רון בכר",
+     "darush_name": "רון בכר",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "לא סומן",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": "לסמן נוכחות",
+     "move": null
+    }
+   ],
+   "gap_count": 3,
+   "text": "לא סומנה נוכחות: ⬜ דני לוי, ⬜ נועה שמש, ⬜ רון בכר"
+  },
+  {
+   "id": "2026-05-03|שירי|16:00",
+   "date": "2026-05-03",
+   "day": "03.05",
+   "weekday": "ראשון",
+   "canon": "שירי",
+   "tutor": "שירי דגן",
+   "time": "16:00",
+   "darush_time": null,
+   "subject": "אנגלית",
+   "location": "זום",
+   "status": "match",
+   "match": "exact",
+   "reason": null,
+   "students": [
+    {
+     "name": "יעל גבע",
+     "darush_name": "יעל גבע",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "ליה רז",
+     "darush_name": "ליה רז",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "אלה שגיא",
+     "darush_name": "אלה שגיא",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    }
+   ],
+   "gap_count": 0,
+   "text": ""
+  },
+  {
+   "id": "2026-05-03|ינון|17:00",
+   "date": "2026-05-03",
+   "day": "03.05",
+   "weekday": "ראשון",
+   "canon": "ינון",
+   "tutor": "ינון שדה",
+   "time": "17:00",
+   "darush_time": null,
+   "subject": "מתמטיקה",
+   "location": "גאולים",
+   "status": "only_yitzua",
+   "match": null,
+   "reason": null,
+   "students": [
+    {
+     "name": "סהר אלמוג",
+     "darush_name": null,
+     "in_yitzua": true,
+     "in_darush": false,
+     "attendance": "הגיע",
+     "darush_attendance": null,
+     "name_match": null,
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "קורל טנא",
+     "darush_name": null,
+     "in_yitzua": true,
+     "in_darush": false,
+     "attendance": "לא סומן",
+     "darush_attendance": null,
+     "name_match": null,
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "נדב שי",
+     "darush_name": null,
+     "in_yitzua": true,
+     "in_darush": false,
+     "attendance": "הגיע",
+     "darush_attendance": null,
+     "name_match": null,
+     "gap": null,
+     "move": null
+    }
+   ],
+   "gap_count": 0,
+   "text": "שיעור חסר בדרוש תיקון — שיעור של 17:00 קיים בייצוא שיטס בלבד | תלמידים: סהר אלמוג 🟢, קורל טנא ⬜יש לסמן, נדב שי 🟢"
+  },
+  {
+   "id": "2026-05-03|יניב|17:30",
+   "date": "2026-05-03",
+   "day": "03.05",
+   "weekday": "ראשון",
+   "canon": "יניב",
+   "tutor": "יניב כהן",
+   "time": "17:30",
+   "darush_time": null,
+   "subject": "מתמטיקה",
+   "location": "צורן",
+   "status": "match",
+   "match": "exact",
+   "reason": null,
+   "students": [
+    {
+     "name": "טל אור",
+     "darush_name": "טל אור",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "גיא מור",
+     "darush_name": "גיא מור",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "עומר חן",
+     "darush_name": "עומר חן",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "לא הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    }
+   ],
+   "gap_count": 0,
+   "text": ""
+  },
+  {
+   "id": "2026-05-03|נגה|18:00",
+   "date": "2026-05-03",
+   "day": "03.05",
+   "weekday": "ראשון",
+   "canon": "נגה",
+   "tutor": "נגה פז",
+   "time": "18:00",
+   "darush_time": null,
+   "subject": "אנגלית",
+   "location": "זום",
+   "status": "match",
+   "match": "exact",
+   "reason": null,
+   "students": [
+    {
+     "name": "אורי כץ",
+     "darush_name": "אורי כץ",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "מיקה רום",
+     "darush_name": "מיקה רום",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    }
+   ],
+   "gap_count": 0,
+   "text": ""
+  },
+  {
+   "id": "2026-05-04|סיגל|15:00",
+   "date": "2026-05-04",
+   "day": "04.05",
+   "weekday": "שני",
+   "canon": "סיגל",
+   "tutor": "סיגל אור",
+   "time": "15:00",
+   "darush_time": null,
+   "subject": "אנגלית",
+   "location": null,
+   "status": "not_compared",
+   "match": null,
+   "reason": "empty",
+   "students": [
+    {
+     "name": "תמר אזולאי",
+     "darush_name": "תמר אזולאי",
+     "in_yitzua": false,
+     "in_darush": true,
+     "attendance": null,
+     "darush_attendance": "לא סומן",
+     "name_match": null,
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "אביב נוי",
+     "darush_name": "אביב נוי",
+     "in_yitzua": false,
+     "in_darush": true,
+     "attendance": null,
+     "darush_attendance": "לא סומן",
+     "name_match": null,
+     "gap": null,
+     "move": null
+    }
+   ],
+   "gap_count": 0,
+   "text": "ייצוא שיטס ריק — יש 2 שיעורים בדרוש תיקון. יש למלא בייצוא."
+  },
+  {
+   "id": "2026-05-04|יניב|16:00",
+   "date": "2026-05-04",
+   "day": "04.05",
+   "weekday": "שני",
+   "canon": "יניב",
+   "tutor": "יניב כהן",
+   "time": "16:00",
+   "darush_time": null,
+   "subject": "מתמטיקה",
+   "location": "צורן",
+   "status": "gaps",
+   "match": "exact",
+   "reason": null,
+   "students": [
+    {
+     "name": "דני לוי",
+     "darush_name": "דני לוי",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "נועה שמש",
+     "darush_name": "נועה שמש",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "רוני בר",
+     "darush_name": null,
+     "in_yitzua": true,
+     "in_darush": false,
+     "attendance": "הגיע",
+     "darush_attendance": null,
+     "name_match": null,
+     "gap": "להוסיף",
+     "move": {
+      "direction": "from",
+      "tutor": "יניב כהן",
+      "time": "18:00"
+     }
+    }
+   ],
+   "gap_count": 1,
+   "text": "להוסיף את: רוני בר 🟢 (עבר/ה מהשיעור של 18:00)"
+  },
+  {
+   "id": "2026-05-04|סיגל|16:30",
+   "date": "2026-05-04",
+   "day": "04.05",
+   "weekday": "שני",
+   "canon": "סיגל",
+   "tutor": "סיגל אור",
+   "time": "16:30",
+   "darush_time": null,
+   "subject": "אנגלית",
+   "location": null,
+   "status": "not_compared",
+   "match": null,
+   "reason": "empty",
+   "students": [
+    {
+     "name": "ירדן טל",
+     "darush_name": "ירדן טל",
+     "in_yitzua": false,
+     "in_darush": true,
+     "attendance": null,
+     "darush_attendance": "לא סומן",
+     "name_match": null,
+     "gap": null,
+     "move": null
+    }
+   ],
+   "gap_count": 0,
+   "text": "ייצוא שיטס ריק — יש 2 שיעורים בדרוש תיקון. יש למלא בייצוא."
+  },
+  {
+   "id": "2026-05-04|גל|17:20",
+   "date": "2026-05-04",
+   "day": "04.05",
+   "weekday": "שני",
+   "canon": "גל",
+   "tutor": "גל שחר",
+   "time": "17:20",
+   "darush_time": "17:00",
+   "subject": "אנגלית",
+   "location": "אלתרמן",
+   "status": "gaps",
+   "match": "fuzzy_time",
+   "reason": null,
+   "students": [
+    {
+     "name": "בר סבן",
+     "darush_name": "בר סבן",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "נוי פז",
+     "darush_name": "נוי פז",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "שני מור",
+     "darush_name": "שני מור",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "פלג רון",
+     "darush_name": null,
+     "in_yitzua": true,
+     "in_darush": false,
+     "attendance": "הגיע",
+     "darush_attendance": null,
+     "name_match": null,
+     "gap": "להוסיף",
+     "move": null
+    }
+   ],
+   "gap_count": 1,
+   "text": "להוסיף את: פלג רון 🟢"
+  },
+  {
+   "id": "2026-05-04|יניב|18:00",
+   "date": "2026-05-04",
+   "day": "04.05",
+   "weekday": "שני",
+   "canon": "יניב",
+   "tutor": "יניב כהן",
+   "time": "18:00",
+   "darush_time": null,
+   "subject": "מתמטיקה",
+   "location": "צורן",
+   "status": "gaps",
+   "match": "exact",
+   "reason": null,
+   "students": [
+    {
+     "name": "איתי שלום",
+     "darush_name": "איתי שלום",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "רוני בר",
+     "darush_name": "רוני בר",
+     "in_yitzua": false,
+     "in_darush": true,
+     "attendance": null,
+     "darush_attendance": "לא סומן",
+     "name_match": null,
+     "gap": "להסיר",
+     "move": {
+      "direction": "to",
+      "tutor": "יניב כהן",
+      "time": "16:00"
+     }
+    }
+   ],
+   "gap_count": 1,
+   "text": "להסיר את: רוני בר (עבר/ה לשיעור של 16:00)"
+  },
+  {
+   "id": "2026-05-04|שיר|19:00",
+   "date": "2026-05-04",
+   "day": "04.05",
+   "weekday": "שני",
+   "canon": "שיר",
+   "tutor": "שיר אלון",
+   "time": "19:00",
+   "darush_time": null,
+   "subject": "אנגלית",
+   "location": "זום",
+   "status": "only_yitzua",
+   "match": null,
+   "reason": null,
+   "students": [
+    {
+     "name": "צליל ורדי",
+     "darush_name": null,
+     "in_yitzua": true,
+     "in_darush": false,
+     "attendance": "הגיע",
+     "darush_attendance": null,
+     "name_match": null,
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "עלמה בן",
+     "darush_name": null,
+     "in_yitzua": true,
+     "in_darush": false,
+     "attendance": "הגיע",
+     "darush_attendance": null,
+     "name_match": null,
+     "gap": null,
+     "move": null
+    }
+   ],
+   "gap_count": 0,
+   "text": "שיעור חסר בדרוש תיקון — שיעור של 19:00 קיים בייצוא שיטס בלבד | תלמידים: צליל ורדי 🟢, עלמה בן 🟢"
+  },
+  {
+   "id": "2026-05-05|אדיר|14:00",
+   "date": "2026-05-05",
+   "day": "05.05",
+   "weekday": "שלישי",
+   "canon": "אדיר",
+   "tutor": "אדיר כהן",
+   "time": "14:00",
+   "darush_time": null,
+   "subject": "מתמטיקה",
+   "location": "כפר יונה",
+   "status": "match",
+   "match": "exact",
+   "reason": null,
+   "students": [
+    {
+     "name": "שקד מלכה",
+     "darush_name": "שקד מלכה",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "זיו קליין",
+     "darush_name": "זיו קליין",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "עדי רז",
+     "darush_name": "עדי רז",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    }
+   ],
+   "gap_count": 0,
+   "text": ""
+  },
+  {
+   "id": "2026-05-05|ינון|15:30",
+   "date": "2026-05-05",
+   "day": "05.05",
+   "weekday": "שלישי",
+   "canon": "ינון",
+   "tutor": "ינון שדה",
+   "time": "15:30",
+   "darush_time": null,
+   "subject": "מתמטיקה",
+   "location": "גאולים",
+   "status": "match",
+   "match": "exact",
+   "reason": null,
+   "students": [
+    {
+     "name": "לביא גל",
+     "darush_name": "לביא גל",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "תום ארד",
+     "darush_name": "תום ארד",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    }
+   ],
+   "gap_count": 0,
+   "text": ""
+  },
+  {
+   "id": "2026-05-05|ניצן|16:00",
+   "date": "2026-05-05",
+   "day": "05.05",
+   "weekday": "שלישי",
+   "canon": "ניצן",
+   "tutor": "ניצן בר",
+   "time": "16:00",
+   "darush_time": null,
+   "subject": "אנגלית",
+   "location": "רופין",
+   "status": "gaps",
+   "match": "exact",
+   "reason": null,
+   "students": [
+    {
+     "name": "גילי שמר",
+     "darush_name": "גילי שמר",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "אופיר דן",
+     "darush_name": "אופיר דן",
+     "in_yitzua": false,
+     "in_darush": true,
+     "attendance": null,
+     "darush_attendance": "לא סומן",
+     "name_match": null,
+     "gap": "להסיר",
+     "move": null
+    }
+   ],
+   "gap_count": 1,
+   "text": "להסיר את: אופיר דן"
+  },
+  {
+   "id": "2026-05-06|אביבית|15:00",
+   "date": "2026-05-06",
+   "day": "06.05",
+   "weekday": "רביעי",
+   "canon": "אביבית",
+   "tutor": "אביבית לוי",
+   "time": "15:00",
+   "darush_time": null,
+   "subject": "מתמטיקה",
+   "location": "ירקון",
+   "status": "match",
+   "match": "exact",
+   "reason": null,
+   "students": [
+    {
+     "name": "מאיה כץ",
+     "darush_name": "מאיה כץ",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "הדס נחום",
+     "darush_name": "הדס נחום",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "חנן ביטון",
+     "darush_name": "חנן ביטון",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    }
+   ],
+   "gap_count": 0,
+   "text": ""
+  },
+  {
+   "id": "2026-05-06|רותם|16:00",
+   "date": "2026-05-06",
+   "day": "06.05",
+   "weekday": "רביעי",
+   "canon": "רותם",
+   "tutor": "רותם",
+   "time": "16:00",
+   "darush_time": null,
+   "subject": "מתמטיקה",
+   "location": "חגור",
+   "status": "only_yitzua",
+   "match": null,
+   "reason": null,
+   "students": [
+    {
+     "name": "יהלי פרי",
+     "darush_name": null,
+     "in_yitzua": true,
+     "in_darush": false,
+     "attendance": "הגיע",
+     "darush_attendance": null,
+     "name_match": null,
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "אגם דור",
+     "darush_name": null,
+     "in_yitzua": true,
+     "in_darush": false,
+     "attendance": "הגיע",
+     "darush_attendance": null,
+     "name_match": null,
+     "gap": null,
+     "move": null
+    }
+   ],
+   "gap_count": 0,
+   "text": "שיעור חסר בדרוש תיקון — שיעור של 16:00 קיים בייצוא שיטס בלבד | תלמידים: יהלי פרי 🟢, אגם דור 🟢"
+  },
+  {
+   "id": "2026-05-06|שיר|17:00",
+   "date": "2026-05-06",
+   "day": "06.05",
+   "weekday": "רביעי",
+   "canon": "שיר",
+   "tutor": "שיר אלון",
+   "time": "17:00",
+   "darush_time": null,
+   "subject": "אנגלית",
+   "location": "זום",
+   "status": "gaps",
+   "match": "exact",
+   "reason": null,
+   "students": [
+    {
+     "name": "צליל ורדי",
+     "darush_name": "צליל ורדי",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "הגיע",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "פזית שושן",
+     "darush_name": "פזית שושן",
+     "in_yitzua": true,
+     "in_darush": true,
+     "attendance": "לא סומן",
+     "darush_attendance": "לא סומן",
+     "name_match": "exact",
+     "gap": "לסמן נוכחות",
+     "move": null
+    }
+   ],
+   "gap_count": 1,
+   "text": "לא סומנה נוכחות: ⬜ פזית שושן"
+  },
+  {
+   "id": "2026-05-07|אדיר|14:00",
+   "date": "2026-05-07",
+   "day": "07.05",
+   "weekday": "חמישי",
+   "canon": "אדיר",
+   "tutor": "אדיר כהן",
+   "time": "14:00",
+   "darush_time": null,
+   "subject": "מתמטיקה",
+   "location": null,
+   "status": "not_compared",
+   "match": null,
+   "reason": "no_sheet",
+   "students": [
+    {
+     "name": "שקד מלכה",
+     "darush_name": "שקד מלכה",
+     "in_yitzua": false,
+     "in_darush": true,
+     "attendance": null,
+     "darush_attendance": "לא סומן",
+     "name_match": null,
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "זיו קליין",
+     "darush_name": "זיו קליין",
+     "in_yitzua": false,
+     "in_darush": true,
+     "attendance": null,
+     "darush_attendance": "לא סומן",
+     "name_match": null,
+     "gap": null,
+     "move": null
+    }
+   ],
+   "gap_count": 0,
+   "text": "אין עמודה בייצוא שיטס לתאריך זה — 1 שיעור בדרוש תיקון (שעות: 14:00) לא הושוו. יש לבדוק."
+  },
+  {
+   "id": "2026-05-07|יניב|16:00",
+   "date": "2026-05-07",
+   "day": "07.05",
+   "weekday": "חמישי",
+   "canon": "יניב",
+   "tutor": "יניב כהן",
+   "time": "16:00",
+   "darush_time": null,
+   "subject": "מתמטיקה",
+   "location": null,
+   "status": "not_compared",
+   "match": null,
+   "reason": "no_sheet",
+   "students": [
+    {
+     "name": "דני לוי",
+     "darush_name": "דני לוי",
+     "in_yitzua": false,
+     "in_darush": true,
+     "attendance": null,
+     "darush_attendance": "לא סומן",
+     "name_match": null,
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "נועה שמש",
+     "darush_name": "נועה שמש",
+     "in_yitzua": false,
+     "in_darush": true,
+     "attendance": null,
+     "darush_attendance": "לא סומן",
+     "name_match": null,
+     "gap": null,
+     "move": null
+    },
+    {
+     "name": "רון בכר",
+     "darush_name": "רון בכר",
+     "in_yitzua": false,
+     "in_darush": true,
+     "attendance": null,
+     "darush_attendance": "לא סומן",
+     "name_match": null,
+     "gap": null,
+     "move": null
+    }
+   ],
+   "gap_count": 0,
+   "text": "אין עמודה בייצוא שיטס לתאריך זה — 1 שיעור בדרוש תיקון (שעות: 16:00) לא הושוו. יש לבדוק."
+  }
+ ],
+ "tutors": [
+  {
+   "tutor": "אביבית לוי",
+   "canon": "אביבית",
+   "status": "active",
+   "default_subject": "מתמטיקה",
+   "subjects": [
+    "מתמטיקה"
+   ],
+   "yitzua_lessons": 2,
+   "darush_lessons": 2,
+   "match": 1,
+   "gaps": 1,
+   "only_yitzua": 0,
+   "only_darush": 0,
+   "not_compared": 0,
+   "gap_types": {
+    "לסמן באדום": 1,
+    "להוסיף": 1,
+    "להסיר": 1
+   },
+   "open_items": 1
+  },
+  {
+   "tutor": "אדיר כהן",
+   "canon": "אדיר",
+   "status": "active",
+   "default_subject": "מתמטיקה",
+   "subjects": [
+    "מתמטיקה"
+   ],
+   "yitzua_lessons": 1,
+   "darush_lessons": 2,
+   "match": 1,
+   "gaps": 0,
+   "only_yitzua": 0,
+   "only_darush": 0,
+   "not_compared": 1,
+   "gap_types": {},
+   "open_items": 1
+  },
+  {
+   "tutor": "גל שחר",
+   "canon": "גל",
+   "status": "active",
+   "default_subject": "אנגלית",
+   "subjects": [
+    "אנגלית"
+   ],
+   "yitzua_lessons": 1,
+   "darush_lessons": 1,
+   "match": 0,
+   "gaps": 1,
+   "only_yitzua": 0,
+   "only_darush": 0,
+   "not_compared": 0,
+   "gap_types": {
+    "להוסיף": 1
+   },
+   "open_items": 1
+  },
+  {
+   "tutor": "ינון שדה",
+   "canon": "ינון",
+   "status": "active",
+   "default_subject": "מתמטיקה",
+   "subjects": [
+    "מתמטיקה"
+   ],
+   "yitzua_lessons": 2,
+   "darush_lessons": 1,
+   "match": 1,
+   "gaps": 0,
+   "only_yitzua": 1,
+   "only_darush": 0,
+   "not_compared": 0,
+   "gap_types": {},
+   "open_items": 1
+  },
+  {
+   "tutor": "יניב כהן",
+   "canon": "יניב",
+   "status": "active",
+   "default_subject": "מתמטיקה",
+   "subjects": [
+    "מתמטיקה"
+   ],
+   "yitzua_lessons": 4,
+   "darush_lessons": 5,
+   "match": 1,
+   "gaps": 3,
+   "only_yitzua": 0,
+   "only_darush": 0,
+   "not_compared": 1,
+   "gap_types": {
+    "לסמן נוכחות": 3,
+    "להוסיף": 1,
+    "להסיר": 1
+   },
+   "open_items": 4
+  },
+  {
+   "tutor": "נגה פז",
+   "canon": "נגה",
+   "status": "former",
+   "default_subject": "אנגלית",
+   "subjects": [
+    "אנגלית"
+   ],
+   "yitzua_lessons": 1,
+   "darush_lessons": 1,
+   "match": 1,
+   "gaps": 0,
+   "only_yitzua": 0,
+   "only_darush": 0,
+   "not_compared": 0,
+   "gap_types": {},
+   "open_items": 0
+  },
+  {
+   "tutor": "ניצן בר",
+   "canon": "ניצן",
+   "status": "active",
+   "default_subject": "מתמטיקה",
+   "subjects": [
+    "אנגלית"
+   ],
+   "yitzua_lessons": 1,
+   "darush_lessons": 1,
+   "match": 0,
+   "gaps": 1,
+   "only_yitzua": 0,
+   "only_darush": 0,
+   "not_compared": 0,
+   "gap_types": {
+    "להסיר": 1
+   },
+   "open_items": 1
+  },
+  {
+   "tutor": "סיגל אור",
+   "canon": "סיגל",
+   "status": "active",
+   "default_subject": "אנגלית",
+   "subjects": [
+    "אנגלית"
+   ],
+   "yitzua_lessons": 0,
+   "darush_lessons": 2,
+   "match": 0,
+   "gaps": 0,
+   "only_yitzua": 0,
+   "only_darush": 0,
+   "not_compared": 2,
+   "gap_types": {},
+   "open_items": 2
+  },
+  {
+   "tutor": "רותם",
+   "canon": "רותם",
+   "status": "unknown",
+   "default_subject": "מתמטיקה",
+   "subjects": [
+    "מתמטיקה"
+   ],
+   "yitzua_lessons": 1,
+   "darush_lessons": 0,
+   "match": 0,
+   "gaps": 0,
+   "only_yitzua": 1,
+   "only_darush": 0,
+   "not_compared": 0,
+   "gap_types": {},
+   "open_items": 1
+  },
+  {
+   "tutor": "שיר אלון",
+   "canon": "שיר",
+   "status": "active",
+   "default_subject": "אנגלית",
+   "subjects": [
+    "אנגלית"
+   ],
+   "yitzua_lessons": 2,
+   "darush_lessons": 1,
+   "match": 0,
+   "gaps": 1,
+   "only_yitzua": 1,
+   "only_darush": 0,
+   "not_compared": 0,
+   "gap_types": {
+    "לסמן נוכחות": 1
+   },
+   "open_items": 2
+  },
+  {
+   "tutor": "שירי דגן",
+   "canon": "שירי",
+   "status": "active",
+   "default_subject": "אנגלית",
+   "subjects": [
+    "אנגלית"
+   ],
+   "yitzua_lessons": 1,
+   "darush_lessons": 1,
+   "match": 1,
+   "gaps": 0,
+   "only_yitzua": 0,
+   "only_darush": 0,
+   "not_compared": 0,
+   "gap_types": {},
+   "open_items": 0
+  }
+ ],
+ "totals": {
+  "gaps": {
+   "להוסיף": 3,
+   "להסיר": 3,
+   "לסמן באדום": 1,
+   "לסמן בירוק": 0,
+   "לסמן נוכחות": 4,
+   "לא מתעדכן": 0
+  },
+  "only_yitzua": 3,
+  "only_darush": 0,
+  "not_compared": 4,
+  "open_lessons": 14
+ },
+ "accounting": {
+  "darush_lessons": 17,
+  "yitzua_lessons": 16,
+  "match": 6,
+  "gaps": 7,
+  "only_yitzua": 3,
+  "only_darush": 0,
+  "not_compared": 4,
+  "ignored_yitzua": 0,
+  "ignored_darush": 0,
+  "fuzzy_time": 1,
+  "fuzzy_tutor": 0,
+  "balanced": true
+ },
+ "notices": [
+  {
+   "kind": "data",
+   "level": "warn",
+   "text": "ייצוא שיטס: אין עמודות לתאריכים שקיימים בדרוש תיקון — 07.05.2026. 2 שיעורים לא הושוו (מסומנים בדוח אצל כל מתרגל).",
+   "tutor": null,
+   "canon": null
+  },
+  {
+   "kind": "former_tutor",
+   "level": "warn",
+   "text": "נגה פז הוסר/ה מרשימת המתרגלים אך עדיין מופיע/ה בקבצים (1 שיעורים בדרוש תיקון ו-1 שיעורים בייצוא שיטס). השיעורים נבדקו ומופיעים בדוח — יש לוודא שהם אכן צריכים להיות רשומים.",
+   "tutor": "נגה פז",
+   "canon": "נגה"
+  },
+  {
+   "kind": "unknown_tutor",
+   "level": "warn",
+   "text": "רותם אינו/ה ברשימת המתרגלים (1 שיעורים בייצוא שיטס). השיעורים נבדקו; המקצוע נקבע לפי תווית השיעור או כברירת מחדל (מתמטיקה). יש להוסיף את השם לרשימת המתרגלים.",
+   "tutor": "רותם",
+   "canon": "רותם"
+  },
+  {
+   "kind": "absent_tutors",
+   "level": "info",
+   "text": "מתרגלים ברשימה שלא נמצאו באף אחד מהקבצים בתקופה שנבדקה: אלכס, אלעד, גריפין, דעאל, מיכאל, מיקה, נדב, נועה, נעה, סמרה, עמית, ענבר, קמיל, קרן. אם מישהו מהם לימד — ייתכן שהשם נכתב אחרת בקבצים.",
+   "tutor": null,
+   "canon": null
+  }
+ ],
+ "roster": {
+  "math": [
+   "אביבית",
+   "אדיר",
+   "אלכס",
+   "אלעד",
+   "דעאל",
+   "ינון",
+   "יניב",
+   "מיכאל",
+   "מיקה",
+   "נדב",
+   "ניצן",
+   "עמית",
+   "קרן"
+  ],
+  "eng": [
+   "גל",
+   "גריפין",
+   "נועה",
+   "ניצן",
+   "נעה",
+   "סיגל",
+   "סמרה",
+   "ענבר",
+   "קמיל",
+   "שיר",
+   "שירי"
+  ],
+  "former": {
+   "נגה": "אנגלית",
+   "דקל": "מתמטיקה",
+   "איתן": null,
+   "עמרי": "מתמטיקה"
+  }
+ },
+ "branches": [
+  "אלתרמן",
+  "גאולים",
+  "זום",
+  "חגור",
+  "ירקון",
+  "כפר יונה",
+  "צורן",
+  "רופין"
+ ]
+}

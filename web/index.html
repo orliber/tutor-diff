@@ -1,0 +1,1048 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>דוח פערים מתרגלים</title>
+<meta name="claude:search" content="כלי להשוואת שיבוץ המתרגלים מול קובץ דרוש תיקון. המסך מציג מאזן שיעורים, רשימת פערים לכל מתרגל (תלמידים להוסיף או להסיר, נוכחות שלא סומנה, שיעור שקיים רק באחד הקבצים), סינון, סימון טופל והודעה מוכנה למתרגל. נפתח על נתוני דוגמה; בדיקת קבצי Excel אמיתיים והורדת הדוח פועלות כשהכלי רץ מהמחשב. Tutor schedule reconciliation, gap report.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700&family=IBM+Plex+Sans+Hebrew:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: an audit desk. A slim tool bar, a "ledger" strip that proves every lesson
+   is accounted for, then master/detail: tutors on the side, their lessons as dense
+   hairline rows. Colour is spent only on state. */
+:root {
+  --paper: #F3F5F8;  --surface: #FFFFFF; --surface-2: #F7F8FA;
+  --ink: #131C2B;    --ink-2: #44506A;   --muted: #6A768B;
+  --line: #DDE2EA;   --line-strong: #C2C9D6;
+  --accent: #2447C6; --accent-ink: #FFFFFF; --accent-soft: #E8EDFC;
+  --add: #17754A;    --add-bg: #E2F3E9;
+  --remove: #B4372F; --remove-bg: #FBE6E3;
+  --attend: #955800; --attend-bg: #FFF0D3;
+  --lesson: #6A3FB0; --lesson-bg: #EFE8FB;
+  --skip: #4D5B70;   --skip-bg: #E7EBF1;
+  --shadow: 0 1px 2px rgba(19,28,43,.06), 0 8px 24px rgba(19,28,43,.06);
+  --font-body: "IBM Plex Sans Hebrew", "Segoe UI", "Arial Hebrew", Arial, sans-serif;
+  --font-display: "Frank Ruhl Libre", "David", "Times New Roman", serif;
+  --r: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #0E131B;  --surface: #161D28; --surface-2: #1B2330;
+    --ink: #E8ECF3;    --ink-2: #B9C2D1;   --muted: #8E9AAE;
+    --line: #283243;   --line-strong: #3A465B;
+    --accent: #8AA2FF; --accent-ink: #0B1020; --accent-soft: #1D2848;
+    --add: #63D49C;    --add-bg: #12301F;
+    --remove: #FF8E84; --remove-bg: #3A1A17;
+    --attend: #F2B957; --attend-bg: #39290B;
+    --lesson: #C0A3FF; --lesson-bg: #2A1F45;
+    --skip: #A9B4C6;   --skip-bg: #232C3A;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0E131B;  --surface: #161D28; --surface-2: #1B2330;
+  --ink: #E8ECF3;    --ink-2: #B9C2D1;   --muted: #8E9AAE;
+  --line: #283243;   --line-strong: #3A465B;
+  --accent: #8AA2FF; --accent-ink: #0B1020; --accent-soft: #1D2848;
+  --add: #63D49C;    --add-bg: #12301F;
+  --remove: #FF8E84; --remove-bg: #3A1A17;
+  --attend: #F2B957; --attend-bg: #39290B;
+  --lesson: #C0A3FF; --lesson-bg: #2A1F45;
+  --skip: #A9B4C6;   --skip-bg: #232C3A;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--paper); color: var(--ink);
+  font: 400 15px/1.5 var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+[hidden] { display: none !important; }
+.num { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+.wrap { max-width: 1320px; margin: 0 auto; padding: 0 20px; }
+
+/* ── top bar ── */
+.bar { background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
+.bar .wrap { display: flex; align-items: center; gap: 14px; min-height: 60px; flex-wrap: wrap; padding-block: 8px; }
+.brand { display: flex; align-items: center; gap: 10px; margin-inline-end: auto; }
+.brand svg { flex: none; }
+.brand h1 { font: 700 21px/1.1 var(--font-display); margin: 0; letter-spacing: .1px; }
+.brand p { margin: 0; color: var(--muted); font-size: 12.5px; }
+.engine { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+.engine i { width: 8px; height: 8px; border-radius: 50%; background: var(--attend); }
+.engine.ready i { background: var(--add); }
+.engine.error i { background: var(--remove); }
+.engine.preview i { background: var(--skip); }
+.engine.loading i { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .engine.loading i { animation: none; } }
+
+.btn { border: 1px solid var(--line-strong); background: var(--surface); border-radius: 8px; padding: 7px 14px; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.btn:hover { background: var(--surface-2); border-color: var(--ink-2); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.quiet { border-color: transparent; background: transparent; color: var(--ink-2); padding-inline: 8px; }
+.btn.quiet:hover { background: var(--surface-2); }
+.btn.small { padding: 4px 10px; font-size: 13px; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+
+/* ── files ── */
+.files { margin: 18px 0 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
+.files.demo { border: 1.5px dashed var(--line-strong); }
+.files-head { display: flex; align-items: center; gap: 12px; padding: 14px 18px; flex-wrap: wrap; }
+.files-head h2 { font-size: 16px; margin: 0; font-weight: 700; }
+.files-head p { margin: 0; color: var(--muted); font-size: 13.5px; flex: 1 1 260px; }
+.tag-demo { background: var(--attend-bg); color: var(--attend); font-weight: 700; font-size: 12px; padding: 2px 9px; border-radius: 99px; }
+.slots { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border-top: 1px solid var(--line); }
+.slot { padding: 12px 18px; display: flex; align-items: center; gap: 12px; min-width: 0; }
+.slot + .slot { border-inline-start: 1px solid var(--line); }
+.slot .dot { width: 26px; height: 26px; border-radius: 7px; border: 1.5px dashed var(--line-strong); flex: none; display: grid; place-items: center; color: var(--muted); font-size: 13px; font-weight: 700; }
+.slot.has .dot { border: 0; background: var(--add-bg); color: var(--add); }
+.slot b { display: block; font-size: 13.5px; }
+.slot span { display: block; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot > div { min-width: 0; }
+/* a file name mixes Hebrew, digits and Latin: lay it out left-to-right, as a file manager does */
+.slot.has span:last-child { direction: ltr; unicode-bidi: isolate; text-align: right; }
+.period { display: flex; align-items: center; gap: 8px; padding: 10px 18px; border-top: 1px solid var(--line); flex-wrap: wrap; font-size: 13.5px; color: var(--ink-2); }
+.period input[type=date] { border: 1px solid var(--line-strong); background: var(--surface); border-radius: 7px; padding: 4px 8px; font-size: 13.5px; }
+.period .hint { color: var(--muted); font-size: 12.5px; }
+.error { margin: 12px 0 0; background: var(--remove-bg); color: var(--remove); border-radius: var(--r); padding: 12px 16px; font-weight: 500; white-space: pre-wrap; }
+
+/* ── ledger ── */
+.ledger { margin-top: 18px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; }
+.ledger-top { display: flex; align-items: flex-end; gap: 28px; flex-wrap: wrap; }
+.ledger h2 { margin: 0 0 2px; font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .2px; }
+.figure { display: flex; flex-direction: column; }
+.figure strong { font: 700 34px/1 var(--font-display); }
+.figure span { color: var(--ink-2); font-size: 13px; margin-top: 4px; }
+.balance-note { margin-inline-start: auto; font-size: 13.5px; display: flex; align-items: center; gap: 8px; color: var(--add); font-weight: 600; text-align: start; }
+.balance-note.bad { color: var(--remove); }
+.stack { display: flex; height: 12px; border-radius: 99px; overflow: hidden; margin: 16px 0 12px; background: var(--skip-bg); gap: 2px; }
+.stack i { display: block; min-width: 4px; }
+.legend { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { border: 1px solid var(--line); background: var(--surface); border-radius: 99px; padding: 4px 11px; font-size: 13px; display: inline-flex; align-items: center; gap: 7px; color: var(--ink-2); }
+button.chip:hover { border-color: var(--ink-2); }
+.chip b { font-variant-numeric: tabular-nums; color: var(--ink); }
+.chip i { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.chip[aria-pressed="true"] b { color: var(--paper); }
+.chip.zero { opacity: .55; }
+.c-ok { background: var(--add); } .c-gaps { background: var(--attend); } .c-only_yitzua { background: var(--lesson); }
+.c-only_darush { background: var(--remove); } .c-not_compared { background: var(--skip); }
+.c-add { background: var(--add); } .c-remove { background: var(--remove); } .c-attend { background: var(--attend); }
+.sub { margin: 16px 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.fuzzy { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+.progress { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--ink-2); flex-wrap: wrap; }
+.progress .track { flex: 1 1 200px; height: 6px; background: var(--skip-bg); border-radius: 99px; overflow: hidden; }
+.progress .track i { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width .25s; }
+
+/* ── notices ── */
+.notices { margin-top: 14px; background: var(--surface); border: 1px solid var(--line); border-inline-start: 4px solid var(--attend); border-radius: var(--r); }
+.notices summary { padding: 12px 16px; font-weight: 700; cursor: pointer; list-style: none; display: flex; gap: 10px; align-items: center; }
+.notices summary::-webkit-details-marker { display: none; }
+.notices summary::after { content: "הצגה"; margin-inline-start: auto; font-weight: 500; font-size: 13px; color: var(--muted); }
+.notices[open] summary::after { content: "הסתרה"; }
+.notices ul { margin: 0; padding: 0 16px 12px; list-style: none; display: grid; gap: 8px; }
+.notices li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; padding-top: 8px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.notices li p { margin: 0; flex: 1 1 320px; color: var(--ink-2); }
+.notices li.info p { color: var(--muted); }
+.n-kind { flex: none; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--attend-bg); color: var(--attend); }
+.notices li.info .n-kind { background: var(--skip-bg); color: var(--skip); }
+.n-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* ── work area ── */
+.work { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 18px; margin: 18px 0 40px; align-items: start; scroll-margin-top: 76px; }
+.side { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); position: sticky; top: 76px; max-height: calc(100vh - 92px); display: flex; flex-direction: column; overflow: hidden; }
+.side-head { padding: 12px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
+.search { width: 100%; border: 1px solid var(--line-strong); background: var(--surface); border-radius: 8px; padding: 7px 10px; }
+.seg { display: flex; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
+.seg button { flex: 1; border: 0; background: transparent; border-radius: 6px; padding: 5px 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line-strong); }
+.tutors { overflow-y: auto; padding: 6px; display: grid; gap: 2px; }
+.tutor { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; width: 100%; text-align: start; border: 0; background: transparent; border-radius: 8px; padding: 8px 10px; }
+.tutor:hover { background: var(--surface-2); }
+.tutor[aria-current="true"] { background: var(--accent-soft); }
+.tutor .t-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tutor .t-meta { grid-column: 1 / -1; color: var(--muted); font-size: 12.5px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.count { min-width: 24px; text-align: center; font-size: 12.5px; font-weight: 700; padding: 1px 7px; border-radius: 99px; background: var(--remove-bg); color: var(--remove); font-variant-numeric: tabular-nums; }
+.count.ok { background: var(--add-bg); color: var(--add); }
+.flag { font-size: 11.5px; font-weight: 700; padding: 0 6px; border-radius: 4px; background: var(--attend-bg); color: var(--attend); }
+
+.main { min-width: 0; }
+.toolbar { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.toolbar select { border: 1px solid var(--line-strong); background: var(--surface); border-radius: 8px; padding: 6px 8px; font-size: 13.5px; }
+.toolbar label.check { display: inline-flex; gap: 6px; align-items: center; font-size: 13.5px; color: var(--ink-2); }
+.toolbar .spacer { margin-inline-start: auto; }
+.active-filter { font-size: 13px; color: var(--ink-2); display: inline-flex; gap: 8px; align-items: center; }
+
+.group { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); margin-bottom: 14px; overflow: hidden; }
+.group-head { display: flex; align-items: center; gap: 10px 14px; padding: 13px 16px; flex-wrap: wrap; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+.group-head h3 { margin: 0; font: 700 19px/1.2 var(--font-display); }
+.subject { font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
+.group-head .stats { color: var(--muted); font-size: 13px; }
+.group-head .spacer { margin-inline-start: auto; }
+
+.lesson { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: 14px; padding: 13px 16px; border-top: 1px solid var(--line); align-items: start; }
+.lesson:first-of-type { border-top: 0; }
+.lesson.done { opacity: .55; }
+.l-time strong { display: block; font: 700 19px/1.1 var(--font-display); }
+.l-time > span { display: block; color: var(--muted); font-size: 12.5px; margin-top: 3px; white-space: nowrap; }
+.l-head { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.pill { font-size: 12.5px; font-weight: 700; padding: 2px 10px; border-radius: 99px; }
+.p-match { background: var(--add-bg); color: var(--add); }
+.p-gaps { background: var(--attend-bg); color: var(--attend); }
+.p-only_yitzua { background: var(--lesson-bg); color: var(--lesson); }
+.p-only_darush { background: var(--remove-bg); color: var(--remove); }
+.p-not_compared { background: var(--skip-bg); color: var(--skip); }
+.place { font-size: 12.5px; color: var(--ink-2); border: 1px solid var(--line); padding: 1px 8px; border-radius: 99px; }
+.note { font-size: 12.5px; color: var(--muted); }
+.explain { margin: 0 0 8px; color: var(--ink-2); font-size: 14px; }
+.act { display: grid; grid-template-columns: 172px minmax(0, 1fr); gap: 4px 10px; align-items: start; padding: 3px 0; }
+.act dt { font-size: 13px; font-weight: 600; padding-top: 3px; display: flex; gap: 7px; align-items: center; }
+.act dt i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.act dd { margin: 0; display: flex; gap: 5px; flex-wrap: wrap; }
+.st { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 6px; font-size: 13.5px; font-weight: 500; border: 1px solid transparent; }
+.st.add { background: var(--add-bg); color: var(--add); }
+.st.remove { background: var(--remove-bg); color: var(--remove); }
+.st.attend { background: var(--attend-bg); color: var(--attend); }
+.st.plain { background: var(--surface-2); color: var(--ink-2); border-color: var(--line); }
+.st small { font-weight: 400; opacity: .9; }
+.att { width: 9px; height: 9px; border-radius: 50%; flex: none; border: 1.5px solid currentColor; }
+.att.yes { background: var(--add); border-color: var(--add); }
+.att.no { background: var(--remove); border-color: var(--remove); }
+.att.none { background: transparent; border-color: var(--muted); }
+.l-done { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--ink-2); white-space: nowrap; padding-top: 2px; }
+.l-done input { width: 16px; height: 16px; accent-color: var(--accent); }
+details.roster { margin-top: 8px; }
+details.roster summary { cursor: pointer; font-size: 13px; color: var(--accent); font-weight: 600; width: fit-content; }
+.roster-scroll { overflow-x: auto; margin-top: 8px; }
+table.rt { border-collapse: collapse; width: 100%; font-size: 13.5px; min-width: 460px; }
+table.rt th { text-align: start; font-weight: 600; color: var(--muted); font-size: 12.5px; padding: 4px 8px; border-bottom: 1px solid var(--line-strong); }
+table.rt td { padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+table.rt td .cell { display: inline-flex; gap: 6px; align-items: center; }
+.empty { background: var(--surface); border: 1px dashed var(--line-strong); border-radius: var(--r); padding: 36px 20px; text-align: center; color: var(--muted); }
+.empty b { display: block; color: var(--ink); font-size: 16px; margin-bottom: 4px; }
+.skel { height: 120px; border-radius: var(--r); background: linear-gradient(90deg, var(--surface) 0%, var(--surface-2) 50%, var(--surface) 100%); border: 1px solid var(--line); margin-top: 18px; }
+footer { color: var(--muted); font-size: 12.5px; padding: 0 0 28px; text-align: center; }
+
+/* ── drop overlay, dialog, toast ── */
+.drop { position: fixed; inset: 0; background: color-mix(in srgb, var(--accent) 16%, transparent); backdrop-filter: blur(2px); z-index: 60; display: grid; place-items: center; pointer-events: none; }
+.drop div { background: var(--surface); border: 2px dashed var(--accent); border-radius: 16px; padding: 30px 44px; font: 700 22px var(--font-display); box-shadow: var(--shadow); }
+dialog { border: 1px solid var(--line); border-radius: 14px; padding: 0; background: var(--surface); color: var(--ink); width: min(760px, calc(100vw - 32px)); box-shadow: var(--shadow); }
+dialog::backdrop { background: rgba(10,14,22,.5); }
+.dlg-head { display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+.dlg-head h2 { margin: 0; font: 700 20px var(--font-display); flex: 1; }
+.dlg-body { padding: 16px 20px; max-height: 62vh; overflow: auto; }
+.dlg-foot { display: flex; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.dlg-foot .spacer { margin-inline-start: auto; }
+.lists { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.list h3 { margin: 0 0 4px; font-size: 14px; }
+.list p { margin: 0 0 8px; color: var(--muted); font-size: 12.5px; }
+.names { display: flex; gap: 5px; flex-wrap: wrap; min-height: 34px; }
+.name { display: inline-flex; align-items: center; gap: 4px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px 2px 8px; font-size: 13.5px; }
+.name button { border: 0; background: transparent; color: var(--muted); font-size: 15px; line-height: 1; padding: 0 4px; border-radius: 4px; }
+.name button:hover { color: var(--remove); background: var(--remove-bg); }
+.addrow { display: flex; gap: 6px; margin-top: 8px; }
+.addrow input { flex: 1; min-width: 0; border: 1px solid var(--line-strong); background: var(--surface); border-radius: 7px; padding: 5px 8px; font-size: 13.5px; }
+.dlg-note { margin: 14px 0 0; color: var(--muted); font-size: 12.5px; }
+textarea.msg { width: 100%; min-height: 220px; border: 1px solid var(--line-strong); border-radius: 8px; padding: 10px 12px; background: var(--surface-2); line-height: 1.6; resize: vertical; }
+.toast { position: fixed; bottom: 22px; inset-inline: 0; margin: auto; width: fit-content; max-width: calc(100vw - 32px); background: var(--ink); color: var(--paper); padding: 9px 18px; border-radius: 99px; font-size: 14px; font-weight: 500; z-index: 80; box-shadow: var(--shadow); }
+.busy { position: fixed; inset: 0; z-index: 70; background: color-mix(in srgb, var(--paper) 78%, transparent); display: grid; place-items: center; }
+.busy div { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 22px 34px; font-weight: 600; box-shadow: var(--shadow); text-align: center; }
+.busy small { display: block; font-weight: 400; color: var(--muted); margin-top: 4px; }
+
+@media (max-width: 900px) {
+  .work { grid-template-columns: minmax(0, 1fr); }
+  .side { position: static; max-height: 300px; }
+  .lists { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 620px) {
+  .wrap { padding: 0 16px; }
+  .bar { position: static; }
+  .bar .wrap { gap: 8px; }
+  .brand p, .engine span { display: none; }
+  .brand h1 { font-size: 19px; }
+  .btn { padding: 6px 11px; font-size: 13.5px; }
+  .work { scroll-margin-top: 8px; }
+  .side { max-height: 250px; }
+  .ledger-top { gap: 12px 22px; }
+  .slots { grid-template-columns: 1fr; }
+  .slot + .slot { border-inline-start: 0; border-top: 1px solid var(--line); }
+  .lesson { grid-template-columns: minmax(0, 1fr) auto; }
+  .l-time { grid-column: 1; display: flex; gap: 10px; align-items: baseline; }
+  .l-body { grid-column: 1 / -1; grid-row: 2; }
+  .act { grid-template-columns: minmax(0, 1fr); }
+  .balance-note { margin-inline-start: 0; }
+  .figure strong { font-size: 28px; }
+}
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="wrap">
+    <div class="brand">
+      <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+        <rect width="34" height="34" rx="9" fill="var(--accent)"/>
+        <path d="M9 11h16M9 17h10M9 23h16" stroke="var(--accent-ink)" stroke-width="2.4" stroke-linecap="round"/>
+        <circle cx="24.5" cy="17" r="2.6" fill="var(--accent-ink)"/>
+      </svg>
+      <div>
+        <h1>דוח פערים מתרגלים</h1>
+        <p id="subtitle">שיבוץ המתרגלים מול דרוש תיקון</p>
+      </div>
+    </div>
+    <span class="engine loading" id="engine"><i></i><span>טוען את מנוע ההשוואה…</span></span>
+    <button class="btn quiet" id="btn-roster" type="button">רשימת מתרגלים</button>
+    <button class="btn" id="btn-pick" type="button">בחירת קבצים</button>
+    <button class="btn primary" id="btn-export" type="button" disabled>הורדת דוח Excel</button>
+    <input type="file" id="file-input" accept=".xlsx" multiple hidden>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="files demo" id="files" aria-label="קבצים">
+    <div class="files-head">
+      <span class="tag-demo" id="tag-demo">נתוני דוגמה</span>
+      <h2 id="files-title">גררו לכאן את שני הקבצים</h2>
+      <p id="files-text">דרוש תיקון ושיבוץ המתרגלים, יחד או אחד אחד. הסדר לא משנה: כל קובץ מזוהה לפי התוכן שלו. הקבצים מעובדים במחשב הזה בלבד ואינם נשלחים לשום מקום.</p>
+    </div>
+    <div class="slots">
+      <div class="slot" id="slot-darush"><span class="dot">1</span><div><b>דרוש תיקון</b><span>ייצוא תוכנית הכיתה מהמערכת</span></div></div>
+      <div class="slot" id="slot-yitzua"><span class="dot">2</span><div><b>שיבוץ מתרגלים</b><span>ייצוא גיליון השיבוץ, עם צבעי הנוכחות</span></div></div>
+    </div>
+    <div class="period">
+      <label for="d-from">תקופה לבדיקה</label>
+      <input type="date" id="d-from"> <span>עד</span> <input type="date" id="d-to">
+      <button class="btn small quiet" id="d-reset" type="button" hidden>איפוס</button>
+      <span class="hint" id="period-hint"></span>
+    </div>
+  </section>
+  <div class="error" id="error" role="alert" hidden></div>
+
+  <div id="app"><div class="skel"></div><div class="skel"></div></div>
+</main>
+
+<footer class="wrap">ההשוואה רצה בדפדפן, על המחשב הזה. שום קובץ אינו מועלה לשרת.</footer>
+
+<dialog id="dlg-roster" aria-labelledby="dlg-roster-title">
+  <div class="dlg-head"><h2 id="dlg-roster-title">רשימת מתרגלים</h2><button class="btn quiet" type="button" data-close>סגירה</button></div>
+  <div class="dlg-body">
+    <div class="lists" id="lists"></div>
+    <p class="dlg-note">הרשימה קובעת לאיזה מקצוע משויך כל מתרגל כשבשיעור אין תווית מקצוע. היא אינה מסננת: מתרגל שאינו ברשימה עדיין נבדק ומופיע בדוח, עם התראה. השינויים נשמרים בדפדפן הזה.</p>
+  </div>
+  <div class="dlg-foot">
+    <button class="btn" type="button" id="roster-reset">חזרה לרשימה המקורית</button>
+    <span class="spacer"></span>
+    <button class="btn primary" type="button" id="roster-save">שמירה והשוואה מחדש</button>
+  </div>
+</dialog>
+
+<dialog id="dlg-msg" aria-labelledby="dlg-msg-title">
+  <div class="dlg-head"><h2 id="dlg-msg-title">הודעה למתרגל</h2><button class="btn quiet" type="button" data-close>סגירה</button></div>
+  <div class="dlg-body"><textarea class="msg" id="msg-text" dir="rtl" aria-label="נוסח ההודעה"></textarea></div>
+  <div class="dlg-foot"><span class="spacer"></span><button class="btn primary" type="button" id="msg-copy">העתקה</button></div>
+</dialog>
+
+<div class="drop" id="drop" hidden><div>שחררו את הקבצים כאן</div></div>
+<div class="busy" id="busy" hidden><div><span id="busy-text">משווה את הקבצים…</span><small>זה לוקח כמה שניות</small></div></div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+"use strict";
+/* ═══ configuration ═══ */
+// The Python runtime (Pyodide 0.27.7). A copy that sits beside the page (py/, see web/build_web.py --runtime)
+// is used when it is there: a Claude artifact may only fetch its own files. Otherwise it comes from the CDN.
+const PYODIDE_LOCAL = new URL("py/", document.baseURI).href;
+const PYODIDE_CDN = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
+const GAPS = {
+  "להוסיף":      { label: "להוסיף לדרוש תיקון",        short: "להוסיף",          cls: "add" },
+  "להסיר":       { label: "להסיר מדרוש תיקון",          short: "להסיר",           cls: "remove" },
+  "לסמן נוכחות": { label: "נוכחות לא סומנה בשיבוץ",     short: "נוכחות לא סומנה", cls: "attend" },
+  "לסמן באדום":  { label: "לסמן במערכת: לא הגיע",       short: "לסמן לא הגיע",    cls: "remove" },
+  "לסמן בירוק":  { label: "לסמן במערכת: הגיע",          short: "לסמן הגיע",       cls: "add" },
+  "לא מתעדכן":   { label: "להזין למערכת",               short: "להזין למערכת",    cls: "attend" },
+};
+const STATUS = {
+  match:        { label: "תואם",                 legend: "תואמים",             cls: "ok" },
+  gaps:         { label: "יש פערים",             legend: "עם פערים",           cls: "gaps" },
+  only_yitzua:  { label: "חסר בדרוש תיקון",      legend: "רק בשיבוץ",          cls: "only_yitzua" },
+  only_darush:  { label: "חסר בשיבוץ",           legend: "רק בדרוש תיקון",     cls: "only_darush" },
+  not_compared: { label: "לא הושווה",            legend: "לא הושוו",           cls: "not_compared" },
+};
+const NOTICE_KIND = { former_tutor: "מתרגל שעזב", unknown_tutor: "מתרגל לא מוכר", data: "קובץ", absent_tutors: "לידיעה", accounting: "מאזן" };
+
+/* ═══ state ═══ */
+const S = {
+  result: null, demo: true, engine: "loading",
+  files: { darush: null, yitzua: null },          // {name, bytes}
+  tutor: "all", subject: "all", branch: "all", type: null, status: null, q: "",
+  showOk: false, hideDone: false, handled: new Set(), from: "", to: "", base: null,
+};
+const $ = (id) => document.getElementById(id);
+
+/* ═══ tiny DOM helper: h("div", {class:"x"}, child, …). Text is always textContent. ═══ */
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "dataset") Object.assign(el.dataset, v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+const num = (n) => h("span", { class: "num" }, n);
+const count = (n, one, many) => (n === 1 ? one : `${n} ${many}`);
+// build_excel.py words its notices for the Excel report ("ייצוא שיטס"); on screen the file is called "השיבוץ".
+const uiText = (t) => String(t || "").replaceAll("בייצוא שיטס", "בשיבוץ").replaceAll("ייצוא שיטס", "השיבוץ");
+function toast(text) {
+  const t = $("toast"); t.textContent = text; t.hidden = false;
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => { t.hidden = true; }, 3200);
+}
+function showError(text) { const e = $("error"); e.textContent = text || ""; e.hidden = !text; }
+function store(key, value) {
+  try {
+    if (value === undefined) return JSON.parse(localStorage.getItem(key));
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (_) { return null; }
+}
+
+/* ═══ derived data ═══ */
+function inPeriod(sx) { return (!S.from || sx.date >= S.from) && (!S.to || sx.date <= S.to); }
+function sessionsInPeriod() { return S.result ? S.result.sessions.filter(inPeriod) : []; }
+function matchesFilters(sx) {
+  if (S.subject !== "all" && sx.subject !== S.subject) return false;
+  if (S.branch !== "all" && sx.location !== S.branch) return false;
+  if (S.status && sx.status !== S.status) return false;
+  if (S.type && !sx.students.some((st) => st.gap === S.type)) return false;
+  if (S.q) {
+    const q = S.q;
+    if (!sx.tutor.includes(q) && !sx.students.some((st) => st.name.includes(q) || (st.darush_name || "").includes(q))) return false;
+  }
+  return true;
+}
+function visibleSessions() {
+  return sessionsInPeriod().filter((sx) => {
+    if (!matchesFilters(sx)) return false;
+    if (sx.status === "match" && !S.showOk && !S.status && !S.q) return false;
+    if (S.hideDone && S.handled.has(sx.id)) return false;
+    return true;
+  });
+}
+function handledKey() {
+  if (S.demo || !S.result) return "td:handled:demo";
+  const f = S.files;
+  return ["td:handled", S.result.period && S.result.period.from, S.result.period && S.result.period.to,
+          f.darush && f.darush.bytes.length, f.yitzua && f.yitzua.bytes.length].join(":");
+}
+function loadHandled() { S.handled = new Set(store(handledKey()) || []); }
+function saveHandled() { store(handledKey(), [...S.handled]); }
+
+/* ═══ render ═══ */
+function render() {
+  renderFiles();
+  const app = $("app");
+  if (!S.result) return;
+  const all = sessionsInPeriod();
+  app.replaceChildren(renderLedger(all), renderNotices(), renderWork(all));
+  $("btn-export").disabled = S.engine !== "ready";
+}
+
+function renderFiles() {
+  const box = $("files");
+  box.classList.toggle("demo", S.demo);
+  $("tag-demo").hidden = !S.demo;
+  const preview = S.engine === "preview";
+  $("files-title").textContent = preview ? "תצוגה מקדימה על נתוני דוגמה" : S.demo ? "גררו לכאן את שני הקבצים" : "הקבצים שנבדקו";
+  $("files-text").hidden = !S.demo;
+  $("files-text").textContent = preview
+    ? "כאן אפשר לראות ולנסות את המסך: סינון, רשימת המתרגלים, סימון טופל והודעה למתרגל. בדיקת קבצים אמיתיים והורדת הדוח פועלות באפליקציה שרצה מהמחשב."
+    : "דרוש תיקון ושיבוץ המתרגלים, יחד או אחד אחד. הסדר לא משנה: כל קובץ מזוהה לפי התוכן שלו. הקבצים מעובדים במחשב הזה בלבד ואינם נשלחים לשום מקום.";
+  for (const kind of ["darush", "yitzua"]) {
+    const slot = $("slot-" + kind), f = S.files[kind];
+    slot.classList.toggle("has", !!f);
+    slot.querySelector(".dot").textContent = f ? "✓" : (kind === "darush" ? "1" : "2");
+    slot.querySelector("span:last-child").textContent = f ? f.name
+      : (kind === "darush" ? "ייצוא תוכנית הכיתה מהמערכת" : "ייצוא גיליון השיבוץ, עם צבעי הנוכחות");
+  }
+  const p = S.result && S.result.period;
+  $("d-from").value = S.from; $("d-to").value = S.to;
+  $("d-reset").hidden = !p || !S.base || (S.from === S.base.from && S.to === S.base.to);
+  $("period-hint").textContent = S.demo ? "למטה: תוצאה לדוגמה על שבוע מומצא, כדי לראות איך זה נראה."
+    : (p ? "ברירת המחדל היא התקופה שבקבצים." : "");
+}
+
+function renderLedger(all) {
+  const by = { match: 0, gaps: 0, only_yitzua: 0, only_darush: 0, not_compared: 0 };
+  const gaps = {}; let fuzzyTime = 0, fuzzyTutor = 0;
+  for (const sx of all) {
+    by[sx.status]++;
+    if (sx.match === "fuzzy_time") fuzzyTime++;
+    if (sx.match === "fuzzy_tutor") fuzzyTutor++;
+    for (const st of sx.students) if (st.gap) gaps[st.gap] = (gaps[st.gap] || 0) + 1;
+  }
+  const inY = by.match + by.gaps + by.only_yitzua, inD = by.match + by.gaps + by.only_darush + by.not_compared;
+  const open = all.filter((sx) => sx.status !== "match");
+  const done = open.filter((sx) => S.handled.has(sx.id)).length;
+  const balanced = S.result.accounting.balanced;
+  const total = all.length || 1;
+
+  const statusChip = (key) => h("button", {
+    class: "chip" + (by[key] ? "" : " zero"), type: "button", "aria-pressed": String(S.status === key),
+    onclick: () => { S.status = S.status === key ? null : key; S.type = null; render(); },
+  }, h("i", { class: "c-" + STATUS[key].cls }), STATUS[key].legend, h("b", {}, by[key]));
+  const gapChip = (type) => h("button", {
+    class: "chip" + (gaps[type] ? "" : " zero"), type: "button", "aria-pressed": String(S.type === type),
+    onclick: () => { S.type = S.type === type ? null : type; S.status = null; render(); },
+  }, h("i", { class: "c-" + GAPS[type].cls }), GAPS[type].short, h("b", {}, gaps[type] || 0));
+
+  return h("section", { class: "ledger", "aria-label": "מאזן שיעורים" },
+    h("div", { class: "ledger-top" },
+      h("div", { class: "figure" }, h("h2", {}, "שיעורים בשיבוץ"), h("strong", { class: "num" }, inY)),
+      h("div", { class: "figure" }, h("h2", {}, "שיעורים בדרוש תיקון"), h("strong", { class: "num" }, inD)),
+      h("div", { class: "figure" }, h("h2", {}, "דורשים טיפול"), h("strong", { class: "num" }, open.length)),
+      h("div", { class: "balance-note" + (balanced ? "" : " bad") },
+        balanced ? "המאזן מתאזן: כל שיעור משני הקבצים קיבל סטטוס אחד."
+                 : "המאזן לא מתאזן. ייתכן ששיעור לא נבדק, ראו בהתראות.")),
+    h("div", { class: "stack", role: "img", "aria-label": "חלוקת השיעורים לפי סטטוס" },
+      Object.keys(by).filter((k) => by[k]).map((k) =>
+        h("i", { class: "c-" + STATUS[k].cls, style: `flex:${by[k] / total}`, title: `${STATUS[k].legend}: ${by[k]}` }))),
+    h("div", { class: "legend" }, Object.keys(by).map(statusChip)),
+    h("p", { class: "sub" }, "מה צריך לתקן, לפי תלמידים"),
+    h("div", { class: "legend" }, Object.keys(GAPS).filter((t) => gaps[t] || ["להוסיף", "להסיר", "לסמן נוכחות"].includes(t)).map(gapChip)),
+    (fuzzyTime || fuzzyTutor) ? h("p", { class: "fuzzy" },
+      [fuzzyTime ? `${count(fuzzyTime, "שיעור אחד הותאם", "שיעורים הותאמו")} לפי שעה קרובה (עד 30 דקות)` : null,
+       fuzzyTutor ? `${count(fuzzyTutor, "שיעור אחד הותאם", "שיעורים הותאמו")} לפי שם מתרגל דומה` : null].filter(Boolean).join(" · ")
+        + ". ההתאמה מצוינת ליד השיעור.") : null,
+    h("div", { class: "progress" },
+      h("span", {}, "טופלו ", num(done), " מתוך ", num(open.length)),
+      h("span", { class: "track" }, h("i", { style: `width:${open.length ? (done / open.length) * 100 : 0}%` })),
+      done ? h("button", { class: "btn small quiet", type: "button",
+        onclick: () => { S.handled.clear(); saveHandled(); render(); } }, "ניקוי הסימונים") : null));
+}
+
+function renderNotices() {
+  const list = S.result.notices;
+  if (!list.length) return null;
+  const warn = list.filter((n) => n.level !== "info").length;
+  const item = (n) => {
+    const actions = [];
+    if (n.kind === "unknown_tutor" && n.canon) {
+      actions.push(h("button", { class: "btn small", type: "button", onclick: () => quickRoster(n.canon, "math") }, "הוספה למתמטיקה"));
+      actions.push(h("button", { class: "btn small", type: "button", onclick: () => quickRoster(n.canon, "eng") }, "הוספה לאנגלית"));
+    }
+    if (n.tutor) actions.push(h("button", { class: "btn small quiet", type: "button",
+      onclick: () => { S.tutor = n.tutor; S.showOk = true; render(); $("work").scrollIntoView({ behavior: "smooth", block: "start" }); } }, "הצגת השיעורים"));
+    return h("li", { class: n.level === "info" ? "info" : "" },
+      h("span", { class: "n-kind" }, NOTICE_KIND[n.kind] || "התראה"), h("p", {}, uiText(n.text)),
+      actions.length ? h("div", { class: "n-actions" }, actions) : null);
+  };
+  return h("details", { class: "notices", open: warn > 0 },
+    h("summary", {}, warn ? count(warn, "התראה אחת על הקבצים", "התראות על הקבצים") : "הערות לידיעה"),
+    h("ul", {}, list.map(item)));
+}
+
+function renderWork(all) {
+  const tutors = S.result.tutors.filter((t) => S.subject === "all" || t.subjects.includes(S.subject));
+  const openOf = (name) => all.filter((sx) => sx.tutor === name && sx.status !== "match" && !S.handled.has(sx.id)
+    && (S.subject === "all" || sx.subject === S.subject)).length;
+  const withData = tutors.map((t) => ({ t, open: openOf(t.tutor), lessons: all.filter((sx) => sx.tutor === t.tutor).length }))
+    .filter((x) => x.lessons || S.result.notices.some((n) => n.tutor === x.t.tutor));
+  withData.sort((a, b) => (b.open > 0) - (a.open > 0) || a.t.canon.localeCompare(b.t.canon, "he"));
+  const totalOpen = withData.reduce((s, x) => s + x.open, 0);
+
+  const tutorBtn = (label, key, open, meta, flag) => h("button", {
+    class: "tutor", type: "button", "aria-current": String(S.tutor === key),
+    onclick: () => { S.tutor = key; render(); },
+  }, h("span", { class: "t-name" }, label),
+     h("span", { class: "count" + (open ? "" : " ok") }, open || "✓"),
+     h("span", { class: "t-meta" }, flag ? h("span", { class: "flag" }, flag) : null, meta));
+
+  const side = h("aside", { class: "side", "aria-label": "מתרגלים" },
+    h("div", { class: "side-head" },
+      h("input", { class: "search", id: "q", type: "search", placeholder: "חיפוש מתרגל או תלמיד", value: S.q, "aria-label": "חיפוש",
+        oninput: (e) => { S.q = e.target.value.trim(); renderKeepFocus(); } }),
+      h("div", { class: "seg", role: "group", "aria-label": "מקצוע" },
+        [["all", "הכל"], ["מתמטיקה", "מתמטיקה"], ["אנגלית", "אנגלית"]].map(([v, l]) =>
+          h("button", { type: "button", "aria-pressed": String(S.subject === v),
+            onclick: () => { S.subject = v; if (S.tutor !== "all" && !tutors.some((t) => t.tutor === S.tutor)) S.tutor = "all"; render(); } }, l)))),
+    h("div", { class: "tutors" },
+      tutorBtn("כל המתרגלים", "all", totalOpen, count(withData.length, "מתרגל אחד", "מתרגלים")),
+      withData.map(({ t, open, lessons }) => tutorBtn(t.tutor, t.tutor, open,
+        `${t.subjects.join(" + ")} · ${count(lessons, "שיעור אחד", "שיעורים")}`,
+        t.status === "former" ? "עזב/ה" : t.status === "unknown" ? "לא ברשימה" : null))));
+
+  const shown = visibleSessions().filter((sx) => S.tutor === "all" || sx.tutor === S.tutor);
+  const groups = new Map();
+  for (const sx of shown) { if (!groups.has(sx.tutor)) groups.set(sx.tutor, []); groups.get(sx.tutor).push(sx); }
+  const order = [...groups.keys()].sort((a, b) => a.localeCompare(b, "he"));
+  const branches = S.result.branches;
+  const filterLabel = S.status ? STATUS[S.status].legend : S.type ? GAPS[S.type].short : null;
+
+  const main = h("div", { class: "main" },
+    h("div", { class: "toolbar" },
+      h("label", { class: "check" }, h("input", { type: "checkbox", id: "show-ok", checked: S.showOk,
+        onchange: (e) => { S.showOk = e.target.checked; render(); } }), "הצגת שיעורים תואמים"),
+      h("label", { class: "check" }, h("input", { type: "checkbox", id: "hide-done", checked: S.hideDone,
+        onchange: (e) => { S.hideDone = e.target.checked; render(); } }), "הסתרת מה שטופל"),
+      branches.length ? h("select", { id: "branch", "aria-label": "סניף", onchange: (e) => { S.branch = e.target.value; render(); } },
+        h("option", { value: "all" }, "כל הסניפים"),
+        branches.map((b) => h("option", { value: b, selected: S.branch === b }, b))) : null,
+      filterLabel ? h("span", { class: "active-filter" }, "מסונן: " + filterLabel,
+        h("button", { class: "btn small quiet", type: "button", onclick: () => { S.status = null; S.type = null; render(); } }, "ביטול הסינון")) : null),
+    order.length ? order.map((name) => renderGroup(name, groups.get(name), all))
+      : h("div", { class: "empty" }, h("b", {}, emptyTitle()), emptyText()));
+
+  return h("div", { class: "work", id: "work" }, side, main);
+}
+function emptyTitle() {
+  if (S.q || S.status || S.type || S.branch !== "all") return "אין שיעורים שמתאימים לסינון";
+  return S.tutor === "all" ? "אין פערים לטיפול" : "אין פערים למתרגל הזה";
+}
+function emptyText() {
+  if (S.q || S.status || S.type || S.branch !== "all") return "נסו לבטל את הסינון או את החיפוש.";
+  return S.hideDone ? "כל מה שנמצא כבר סומן כטופל." : "כל השיעורים תואמים בשני הקבצים. אפשר לסמן ״הצגת שיעורים תואמים״ כדי לראות אותם.";
+}
+function renderKeepFocus() {
+  const pos = document.activeElement && document.activeElement.id === "q" ? document.activeElement.selectionStart : null;
+  render();
+  if (pos != null) { const q = $("q"); q.focus(); q.setSelectionRange(pos, pos); }
+}
+
+function renderGroup(name, sessions, all) {
+  const t = S.result.tutors.find((x) => x.tutor === name) || { subjects: [], status: "active" };
+  const mine = all.filter((sx) => sx.tutor === name);
+  const inY = mine.filter((sx) => ["match", "gaps", "only_yitzua"].includes(sx.status)).length;
+  const inD = mine.filter((sx) => ["match", "gaps", "only_darush", "not_compared"].includes(sx.status)).length;
+  const open = mine.filter((sx) => sx.status !== "match").length;
+  const msg = tutorMessage(name, mine);
+  return h("section", { class: "group" },
+    h("div", { class: "group-head" },
+      h("h3", {}, name),
+      t.subjects.map((s) => h("span", { class: "subject" }, s)),
+      t.status === "former" ? h("span", { class: "flag" }, "עזב/ה") : t.status === "unknown" ? h("span", { class: "flag" }, "לא ברשימה") : null,
+      h("span", { class: "stats" }, num(inY), " בשיבוץ · ", num(inD), " בדרוש תיקון · ", num(open), " לטיפול"),
+      h("span", { class: "spacer" }),
+      msg ? h("button", { class: "btn small", type: "button", onclick: () => openMessage(name, msg) }, "הודעה למתרגל") : null),
+    sessions.map(renderLesson));
+}
+
+function attDot(att) {
+  const cls = att === "הגיע" ? "yes" : att === "לא הגיע" ? "no" : "none";
+  const label = att === "הגיע" ? "הגיע" : att === "לא הגיע" ? "לא הגיע" : "לא סומן";
+  return h("span", { class: "att " + cls, title: label, role: "img", "aria-label": label });
+}
+function moveText(m) {
+  if (!m) return null;
+  const who = m.tutor ? ` אצל ${m.tutor.split(" ")[0]}` : "";
+  return h("small", {}, m.direction === "to" ? `עבר/ה לשיעור של ${m.time}${who}` : `עבר/ה מהשיעור של ${m.time}${who}`);
+}
+function studentChip(st, cls, withAtt) {
+  const shown = (st.gap === "לסמן באדום" || st.gap === "לסמן בירוק") ? (st.darush_name || st.name) : st.name;
+  return h("span", { class: "st " + cls }, withAtt ? attDot(st.attendance) : null, shown, moveText(st.move));
+}
+
+function renderLesson(sx) {
+  const done = S.handled.has(sx.id);
+  const body = [];
+  const head = h("div", { class: "l-head" },
+    h("span", { class: "pill p-" + sx.status }, STATUS[sx.status].label),
+    sx.location ? h("span", { class: "place" }, sx.location) : null,
+    S.tutor === "all" || S.result.tutors.find((t) => t.tutor === sx.tutor && t.subjects.length > 1)
+      ? h("span", { class: "note" }, sx.subject) : null,
+    sx.match === "fuzzy_time" ? h("span", { class: "note" }, "בדרוש תיקון השיעור רשום ב-", num(sx.darush_time)) : null,
+    sx.match === "fuzzy_tutor" ? h("span", { class: "note" }, "שם המתרגל בשיבוץ כתוב אחרת: " + sx.canon) : null);
+  body.push(head);
+
+  if (sx.status === "only_yitzua") {
+    body.push(h("p", { class: "explain" }, "השיעור מופיע בשיבוץ ואינו קיים בדרוש תיקון. יש לפתוח אותו במערכת עם התלמידים האלה:"));
+    body.push(h("dl", { class: "act" }, h("dt", {}, h("i", { class: "c-only_yitzua" }), "תלמידים בשיבוץ"),
+      h("dd", {}, sx.students.map((st) => studentChip(st, "plain", true)))));
+  } else if (sx.status === "only_darush") {
+    body.push(h("p", { class: "explain" }, "השיעור רשום בדרוש תיקון ואינו מופיע בשיבוץ. אם לא התקיים, יש להסיר אותו מהמערכת."));
+    body.push(h("dl", { class: "act" }, h("dt", {}, h("i", { class: "c-remove" }), "רשומים במערכת"),
+      h("dd", {}, sx.students.map((st) => studentChip(st, st.gap === "לא מתעדכן" ? "attend" : "remove", false)))));
+  } else if (sx.status === "not_compared") {
+    body.push(h("p", { class: "explain" }, sx.reason === "empty"
+      ? "העמודה של המתרגל בשיבוץ ריקה ביום הזה, ולכן אין מול מה להשוות. יש למלא את השיבוץ."
+      : "בשיבוץ אין עמודה לתאריך הזה, ולכן השיעור לא הושווה. יש לבדוק אם חסר גיליון."));
+    body.push(h("dl", { class: "act" }, h("dt", {}, h("i", { class: "c-not_compared" }), "רשומים במערכת"),
+      h("dd", {}, sx.students.map((st) => studentChip(st, "plain", false)))));
+  } else {
+    const rows = [];
+    for (const type of Object.keys(GAPS)) {
+      const sts = sx.students.filter((st) => st.gap === type);
+      if (!sts.length) continue;
+      rows.push(h("dt", {}, h("i", { class: "c-" + GAPS[type].cls }), GAPS[type].label));
+      rows.push(h("dd", {}, sts.map((st) => studentChip(st, GAPS[type].cls, type === "להוסיף"))));
+    }
+    if (rows.length) body.push(h("dl", { class: "act" }, rows));
+    else body.push(h("p", { class: "explain" }, `${count(sx.students.length, "תלמיד אחד, זהה", "תלמידים, זהים")} בשני הקבצים.`));
+    body.push(renderRoster(sx));
+  }
+
+  return h("article", { class: "lesson" + (done ? " done" : ""), dataset: { id: sx.id } },
+    h("div", { class: "l-time" }, h("strong", { class: "num" }, sx.time || "ללא שעה"),
+      h("span", {}, `יום ${sx.weekday} · `, num(sx.day))),
+    h("div", { class: "l-body" }, body),
+    sx.status === "match" ? h("span") : h("label", { class: "l-done" },
+      h("input", { type: "checkbox", checked: done, "aria-label": `סימון השיעור של ${sx.time} כטופל`,
+        onchange: (e) => { e.target.checked ? S.handled.add(sx.id) : S.handled.delete(sx.id); saveHandled(); render(); } }), "טופל"));
+}
+
+function renderRoster(sx) {
+  const cell = (present, att, name) => present
+    ? h("span", { class: "cell" }, att !== undefined ? attDot(att) : null, name || "רשום")
+    : h("span", { class: "note" }, "אין");
+  const how = (st) => st.name_match === "fuzzy" ? "זוהה לפי איות דומה" : st.name_match === "first_name" ? "זוהה לפי שם פרטי" : "";
+  return h("details", { class: "roster" },
+    h("summary", {}, `כל התלמידים בשיעור (${sx.students.length})`),
+    h("div", { class: "roster-scroll" }, h("table", { class: "rt" },
+      h("thead", {}, h("tr", {}, h("th", {}, "בשיבוץ"), h("th", {}, "בדרוש תיקון"), h("th", {}, "מה לעשות"), h("th", {}, "הערה"))),
+      h("tbody", {}, sx.students.map((st) => h("tr", {},
+        h("td", {}, cell(st.in_yitzua, st.attendance, st.in_yitzua ? st.name : "")),
+        h("td", {}, cell(st.in_darush, st.in_darush ? st.darush_attendance : undefined, st.darush_name)),
+        h("td", {}, st.gap ? h("span", { class: "st " + GAPS[st.gap].cls }, GAPS[st.gap].short) : h("span", { class: "note" }, "תקין")),
+        h("td", {}, h("span", { class: "note" }, how(st)))))))));
+}
+
+/* ═══ message to the tutor: only what the tutor has to complete in the schedule ═══ */
+function tutorMessage(name, sessions) {
+  const lines = [];
+  for (const sx of sessions) {
+    const when = `${sx.day} ב-${sx.time}`;
+    const unmarked = sx.students.filter((st) => st.in_yitzua && st.attendance === "לא סומן").map((st) => st.name);
+    if (unmarked.length) lines.push(`• ${when}: לא סומנה נוכחות ל${unmarked.join(", ")}`);
+    if (sx.status === "only_darush") lines.push(`• ${when}: השיעור רשום במערכת ולא מופיע בשיבוץ. האם התקיים?`);
+    if (sx.status === "not_compared" && sx.reason === "empty") lines.push(`• ${when}: העמודה שלך בשיבוץ ריקה, והשיעור רשום במערכת`);
+  }
+  if (!lines.length) return null;
+  const p = S.result.period;
+  const range = p ? ` (${p.from.slice(8)}.${p.from.slice(5, 7)} עד ${p.to.slice(8)}.${p.to.slice(5, 7)})` : "";
+  return `היי ${name.split(" ")[0]},\nבבדיקת השיבוץ מול המערכת${range} נשארו כמה דברים להשלים:\n\n${lines.join("\n")}\n\nאפשר לעדכן את השיבוץ ולהודיע לי? תודה!`;
+}
+function openMessage(name, text) {
+  $("dlg-msg-title").textContent = "הודעה ל" + name.split(" ")[0];
+  $("msg-text").value = text;
+  $("dlg-msg").showModal();
+}
+
+/* ═══ files ═══ */
+function guessKind(name) {
+  if (/שיבוץ|שיטס|sheets/i.test(name)) return "yitzua";
+  if (/תוכנית|כיתה|דרוש|\d{4}-\d{2}-\d{2}-to-/i.test(name)) return "darush";
+  return null;
+}
+async function takeFiles(fileList) {
+  if (S.engine === "preview") { toast("בתצוגה המקדימה אין בדיקת קבצים. הפעילו את האפליקציה מהמחשב."); return; }
+  const picked = [...fileList].filter((f) => /\.xlsx$/i.test(f.name));
+  if (!picked.length) { showError("יש לבחור קובצי Excel בסיומת xlsx."); return; }
+  showError("");
+  if (S.demo) { S.files = { darush: null, yitzua: null }; }
+  for (const f of picked.slice(0, 2)) {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    let kind = S.engine === "ready" ? await call("detect_file_type", bytes) : guessKind(f.name);
+    if (kind !== "darush" && kind !== "yitzua") kind = guessKind(f.name);
+    if (!kind) kind = !S.files.darush ? "darush" : "yitzua";
+    S.files[kind] = { name: f.name, bytes, checked: S.engine === "ready" };
+  }
+  S.demo = false; S.result = S.result && null;
+  $("app").replaceChildren(h("div", { class: "empty" },
+    h("b", {}, S.files.darush && S.files.yitzua ? "שני הקבצים התקבלו" : "התקבל קובץ אחד"),
+    S.files.darush && S.files.yitzua ? (S.engine === "ready" ? "משווה…" : "ההשוואה תתחיל מיד כשהמנוע ייטען.")
+      : `חסר עדיין: ${S.files.darush ? "שיבוץ מתרגלים" : "דרוש תיקון"}.`));
+  renderFiles();
+  await runIfReady();
+}
+async function runIfReady() {
+  if (S.engine !== "ready" || S.demo || !S.files.darush || !S.files.yitzua) return;
+  // files that arrived before the engine was up were sorted by file name only — re-check by content
+  for (const kind of ["darush", "yitzua"]) {
+    const f = S.files[kind];
+    if (f.checked) continue;
+    f.checked = true;
+    const real = await call("detect_file_type", f.bytes);
+    const other = kind === "darush" ? "yitzua" : "darush";
+    if (real === other && !S.files[other].checked) {
+      [S.files[kind], S.files[other]] = [S.files[other], S.files[kind]];
+      S.files[kind].checked = S.files[other].checked = true;
+      break;
+    }
+  }
+  await analyze(true);
+}
+async function analyze(resetPeriod) {
+  $("busy").hidden = false;
+  await new Promise((r) => setTimeout(r, 30));            // let the overlay paint
+  try {
+    const from = resetPeriod ? null : (S.from || null), to = resetPeriod ? null : (S.to || null);
+    const out = JSON.parse(S.demo
+      ? await call("demo_json", from, to)
+      : await call("analyze_json", S.files.darush.bytes, S.files.yitzua.bytes, S.files.darush.name, from, to));
+    if (!out.ok) { showError(out.error); S.result = null; $("app").replaceChildren(); return; }
+    showError("");
+    S.result = out.result;
+    if (resetPeriod || !S.from || !S.to) {
+      S.from = S.result.period ? S.result.period.from : ""; S.to = S.result.period ? S.result.period.to : "";
+      S.base = { from: S.from, to: S.to };
+    }
+    if (S.tutor !== "all" && !S.result.tutors.some((t) => t.tutor === S.tutor)) S.tutor = "all";
+    S.branch = "all"; S.status = null; S.type = null;
+    loadHandled();
+    render();
+  } catch (err) {
+    showError("ההשוואה נכשלה: " + (err && err.message ? err.message.split("\n").slice(-2).join(" ") : err));
+  } finally { $("busy").hidden = true; }
+}
+
+/* ═══ export ═══ */
+// Inside a Claude artifact the page may not start a download itself: the "downloads" capability
+// does it. Anywhere else (a plain web server, GitHub Pages) an ordinary <a download> works.
+const inArtifact = !!(window.claude && typeof window.claude.use === "function");
+const downloadsReady = inArtifact ? window.claude.use("downloads").catch(() => null) : Promise.resolve(null);
+async function exportReport() {
+  if (S.engine !== "ready" || !S.result) return;
+  const narrowed = S.from && S.to && S.base && (S.from !== S.base.from || S.to !== S.base.to);
+  let bytes, name;
+  try {
+    bytes = narrowed ? await call("report_xlsx", S.from, S.to) : await call("report_xlsx");
+    name = narrowed ? await call("report_filename", S.from, S.to) : await call("report_filename");
+  } catch (err) { showError("בניית הדוח נכשלה: " + String(err.message || err).split("\n").slice(-2).join(" ")); return; }
+  const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  if (inArtifact) {
+    const cap = await Promise.race([downloadsReady, new Promise((r) => setTimeout(() => r(null), 8000))]);
+    if (!cap) { toast("הורדה אינה זמינה בתצוגה הזאת. פתחו את הדף מחשבון הבעלים ונסו שוב."); return; }
+    try { await cap.save({ filename: name, data: blob }); toast("הדוח נשמר"); }
+    catch (err) {
+      const code = err && err.code;
+      if (code === "declined") return;
+      toast(code === "rate_limited" ? "חלון שמירה כבר פתוח. נסו שוב בעוד רגע."
+        : code === "host_unavailable" ? "האפליקציה הזאת אינה שומרת קבצים. פתחו את הדף בדפדפן במחשב."
+        : "לא ניתן לשמור את הקובץ בתצוגה הזאת.");
+    }
+    return;
+  }
+  const a = h("a", { href: URL.createObjectURL(blob), download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast("הדוח ירד: " + name);
+}
+
+/* ═══ roster ═══ */
+let draft = null;
+function openRoster() {
+  const r = S.result ? S.result.roster : (store("td:roster") || { math: [], eng: [], former: {} });
+  draft = { math: [...r.math], eng: [...r.eng], former: Object.keys(r.former || {}), formerSubj: { ...(r.former || {}) } };
+  drawRoster(); $("dlg-roster").showModal();
+}
+function drawRoster() {
+  const col = (key, title, text) => {
+    const input = h("input", { type: "text", placeholder: "שם פרטי", "aria-label": "שם להוספה ל" + title, id: "add-" + key });
+    const add = () => {
+      const v = input.value.trim().split(/\s+/)[0];
+      if (!v) return;
+      for (const k of ["math", "eng", "former"]) if (k !== key && !(key !== "former" && k !== "former")) draft[k] = draft[k].filter((n) => n !== v);
+      if (!draft[key].includes(v)) draft[key].push(v);
+      drawRoster(); $("add-" + key).focus();
+    };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
+    return h("div", { class: "list" }, h("h3", {}, title), h("p", {}, text),
+      h("div", { class: "names" }, [...draft[key]].sort((a, b) => a.localeCompare(b, "he")).map((n) =>
+        h("span", { class: "name" }, n, h("button", { type: "button", "aria-label": "הסרת " + n,
+          onclick: () => { draft[key] = draft[key].filter((x) => x !== n); drawRoster(); } }, "×")))),
+      h("div", { class: "addrow" }, input, h("button", { class: "btn small", type: "button", onclick: add }, "הוספה")));
+  };
+  $("lists").replaceChildren(
+    col("math", "מתמטיקה", "מתרגל יכול להופיע גם באנגלית."),
+    col("eng", "אנגלית", "מתרגל יכול להופיע גם במתמטיקה."),
+    col("former", "עזבו", "אם עדיין מופיעים בקבצים, תתקבל התראה."));
+}
+function rosterPayload() {
+  const former = {};
+  for (const n of draft.former) former[n] = draft.formerSubj[n] || null;
+  return { math: draft.math, eng: draft.eng, former };
+}
+async function applyRoster(roster) {
+  store("td:roster", roster);
+  if (S.engine !== "ready") { toast(S.engine === "preview" ? "בתצוגה המקדימה הרשימה נשמרת אך ההשוואה אינה מורצת מחדש" : "הרשימה נשמרה ותחול כשהמנוע ייטען"); return; }
+  await call("set_roster_json", JSON.stringify(roster));
+  await analyze(false);
+  toast("הרשימה עודכנה וההשוואה הורצה מחדש");
+}
+async function quickRoster(canon, key) {
+  const r = S.result.roster;
+  const roster = { math: [...r.math], eng: [...r.eng], former: { ...r.former } };
+  if (!roster[key].includes(canon)) roster[key].push(canon);
+  delete roster.former[canon];
+  await applyRoster(roster);
+}
+
+/* ═══ engine ═══
+   The comparison itself is build_excel.py + web_api.py, never re-implemented here. It runs in one of two places:
+     native   the page was opened by web_app.py, which runs the Python code on this computer and answers api/call
+     pyodide  the page is a plain static file: the same Python code runs inside the browser
+   Either way the files stay on this computer. call(fn, …args) is the only door to it. */
+const NATIVE = document.documentElement.dataset.engine === "native";   // web_app.py adds data-engine="native"
+const API_HEADERS = { "Content-Type": "application/json", "X-Tutor-Diff": "1" };
+let call = async () => { throw new Error("המנוע עדיין לא נטען"); };
+
+function toBase64(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+function fromBase64(text) {
+  const bin = atob(text), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+async function nativeCall(fn, ...args) {
+  let out;
+  try {
+    const r = await fetch("api/call", { method: "POST", headers: API_HEADERS,
+      body: JSON.stringify({ fn, args: args.map((a) => (a instanceof Uint8Array ? { $b64: toBase64(a) } : a === undefined ? null : a)) }) });
+    out = await r.json();
+  } catch (_) {
+    setEngine("error", "האפליקציה במחשב נסגרה");
+    throw new Error("האפליקציה במחשב אינה עונה. הפעילו אותה מחדש ורעננו את הדף.");
+  }
+  if (!out.ok) throw new Error(out.error || "שגיאה במנוע");
+  return out.value && typeof out.value === "object" && "$b64" in out.value ? fromBase64(out.value.$b64) : out.value;
+}
+function pyodideCall(py, api) {
+  return async (fn, ...args) => {
+    const value = api[fn](...args.map((a) => (a instanceof Uint8Array ? py.toPy(a) : a === undefined ? null : a)));
+    if (value && typeof value.toJs === "function") { const js = value.toJs(); value.destroy(); return js; }
+    return value;
+  };
+}
+
+function setEngine(state, text) {
+  S.engine = state;
+  const e = $("engine"); e.className = "engine " + state; e.lastElementChild.textContent = text;
+  $("btn-export").disabled = state !== "ready" || !S.result;
+  $("btn-pick").disabled = state === "preview";
+}
+function loadScript(src) {
+  return new Promise((res, rej) => { const s = h("script", { src }); s.onload = res; s.onerror = () => rej(new Error("לא ניתן לטעון " + src)); document.head.append(s); });
+}
+function within(promise, ms, what) {
+  return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error(what + ": לא הגיב בזמן")), ms))]);
+}
+async function startNative() {
+  const ping = () => fetch("api/ping", { headers: API_HEADERS }).then((r) => r.ok);
+  if (!(await ping())) throw new Error("api/ping");
+  call = nativeCall;
+  // web_app.py closes itself a while after the last page stops pinging it
+  setInterval(() => ping().catch(() => {}), 20000);
+  for (const ev of ["visibilitychange", "focus", "online"]) window.addEventListener(ev, () => ping().catch(() => {}));
+  window.addEventListener("pagehide", () => { try { navigator.sendBeacon("api/bye"); } catch (_) {} });
+}
+async function startPyodide() {
+  let index = PYODIDE_LOCAL;
+  const options = {};
+  try {
+    await loadScript(index + "pyodide.js");
+    // the local copy keeps the standard library as base64 in JSON (a host of artifacts serves no .zip)
+    const lib = await fetch(index + "python_stdlib.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (lib && lib.zip_base64) options.stdLibURL = URL.createObjectURL(new Blob([fromBase64(lib.zip_base64)], { type: "application/zip" }));
+  } catch (_) {
+    // A Claude artifact may fetch only its own files, so without a runtime beside the page there is no engine there.
+    if (inArtifact) return false;
+    index = PYODIDE_CDN; await loadScript(index + "pyodide.js");
+  }
+  const json = (name) => fetch(name).then((r) => { if (!r.ok) throw new Error(name + ": " + r.status); return r.json(); });
+  const [py, libs, bundle] = await within(Promise.all([
+    loadPyodide({ indexURL: index, ...options }), json("pylibs.json"), json("engine.json"),
+  ]), 120000, "טעינת המנוע");
+  const root = "/app";
+  for (const part of [libs.files, bundle.app])
+    for (const [rel, text] of Object.entries(part)) {
+      const full = root + "/" + rel;
+      py.FS.mkdirTree(full.slice(0, full.lastIndexOf("/")));
+      py.FS.writeFile(full, text);
+    }
+  py.runPython(`import sys\nsys.path.insert(0, "${root}")`);
+  call = pyodideCall(py, py.pyimport("web_api"));
+  return true;
+}
+async function initEngine() {
+  try {
+    if (NATIVE) await startNative();
+    else if (!(await startPyodide())) {
+      setEngine("preview", "תצוגה מקדימה");
+      renderFiles();
+      return;
+    }
+    const saved = store("td:roster");
+    if (saved && saved.math && saved.eng) await call("set_roster_json", JSON.stringify(saved));
+    setEngine("ready", NATIVE ? "המנוע רץ במחשב הזה" : "מנוע ההשוואה מוכן");
+    if (S.demo) await analyze(!S.result); else await runIfReady();
+  } catch (err) {
+    console.error(err);
+    setEngine("error", "מנוע ההשוואה לא נטען");
+    showError(NATIVE ? "האפליקציה במחשב אינה עונה. הפעילו אותה מחדש ורעננו את הדף."
+      : "מנוע ההשוואה לא נטען. רעננו את הדף כדי לנסות שוב; אם זה חוזר, בדקו את החיבור לאינטרנט.");
+  }
+}
+
+/* ═══ wiring ═══ */
+$("btn-pick").addEventListener("click", () => $("file-input").click());
+$("file-input").addEventListener("change", (e) => { takeFiles(e.target.files); e.target.value = ""; });
+$("btn-export").addEventListener("click", exportReport);
+$("btn-roster").addEventListener("click", openRoster);
+$("roster-save").addEventListener("click", async () => { $("dlg-roster").close(); await applyRoster(rosterPayload()); });
+$("roster-reset").addEventListener("click", async () => {
+  $("dlg-roster").close();
+  try { localStorage.removeItem("td:roster"); } catch (_) {}
+  if (S.engine === "ready") { await call("reset_roster"); await analyze(false); toast("הרשימה חזרה למקור"); }
+});
+$("msg-copy").addEventListener("click", async () => {
+  const ta = $("msg-text");
+  try { await navigator.clipboard.writeText(ta.value); toast("ההודעה הועתקה"); $("dlg-msg").close(); }
+  catch (_) { ta.focus(); ta.select(); toast("סמנו והעתיקו את הטקסט ידנית"); }
+});
+for (const b of document.querySelectorAll("[data-close]")) b.addEventListener("click", () => b.closest("dialog").close());
+for (const id of ["d-from", "d-to"]) $(id).addEventListener("change", async () => {
+  const from = $("d-from").value, to = $("d-to").value;
+  if (!from || !to || from > to) return;
+  S.from = from; S.to = to;
+  // a wider period can bring in schedule lessons that were outside the checked window: re-run
+  if (S.engine === "ready" && S.result) await analyze(false); else render();
+});
+$("d-reset").addEventListener("click", async () => { if (S.engine === "ready") await analyze(true); else if (S.base) { S.from = S.base.from; S.to = S.base.to; render(); } });
+
+let dragDepth = 0;
+window.addEventListener("dragenter", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) { dragDepth++; $("drop").hidden = false; } });
+window.addEventListener("dragleave", () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $("drop").hidden = true; });
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", (e) => {
+  e.preventDefault(); dragDepth = 0; $("drop").hidden = true;
+  if (e.dataTransfer && e.dataTransfer.files.length) takeFiles(e.dataTransfer.files);
+});
+
+/* ═══ start: show the demo result at once, load the engine behind it ═══ */
+fetch("demo.json").then((r) => r.json()).then((demo) => {
+  if (S.result || !S.demo) return;
+  S.result = demo; S.from = demo.period.from; S.to = demo.period.to; S.base = { from: S.from, to: S.to };
+  loadHandled(); render();
+}).catch(() => {});
+initEngine();
+</script>
+</body>
+</html>
