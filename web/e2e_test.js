@@ -7,10 +7,11 @@
  *                                   for the runtime unless web/py/ exists)
  *
  * Needs Node + Playwright (npm i playwright && npx playwright install chromium). It is NOT part of
- * the Python test run: the three unittest files cover the logic; this covers the page — that the two
- * files can be dropped in any order, that every gap the comparison found is on the screen, the filters,
- * "handled", the message for the tutor, the roster, the period, and that the downloaded Excel is the
- * very report build_report() produces.
+ * the Python test run: the three unittest files cover the logic; this covers the page and its five
+ * screens — that the two files can be dropped in any order, that every gap the comparison found is on
+ * the gaps screen, the filters, "handled", the message for the tutor, the summary, the roster in the
+ * settings, a date range, the history, and that the downloaded Excel is the very report
+ * build_report() produces.
  */
 const { chromium } = require('playwright');
 const { spawn, spawnSync } = require('child_process');
@@ -69,88 +70,131 @@ const TYPES = { '.js': 'text/javascript', '.wasm': 'application/wasm', '.html': 
   }
   await page.goto(url);
   await page.waitForSelector('.engine.ready', { timeout: 150000 });
-  await page.waitForFunction(() => document.querySelector('#busy').hidden);
   ok((await page.textContent('#engine')).includes(NATIVE ? 'במחשב הזה' : 'מוכן'), 'engine is up: ' + (await page.textContent('#engine')).trim());
-  ok(await page.isVisible('#tag-demo'), 'opens on clearly marked demo data');
-  const idle = () => page.waitForFunction(() => document.querySelector('#busy').hidden);
-
-  // ── both files at once, the schedule first and under a meaningless name ──
-  await page.setInputFiles('#file-input', [mem('export.xlsx'), mem('darush.xlsx', DARUSH_NAME)]);
-  await page.waitForFunction(() => !S.demo && S.result && document.querySelector('#busy').hidden, null, { timeout: 60000 });
-  ok(!(await page.isVisible('#tag-demo')), 'demo tag gone after upload');
-  ok((await page.textContent('#slot-yitzua span:last-child')) === 'export.xlsx', 'schedule recognised by its content, not its name');
+  const idle = (cond) => page.waitForFunction(`document.querySelector('#busy').hidden && (${cond || 'true'})`, null, { timeout: 60000 });
+  const lessons = () => page.locator('.lesson').count();
   const exp = JSON.parse(fs.readFileSync(path.join(TMP, 'expected.json'), 'utf8'));
-  ok(JSON.stringify(await page.evaluate(() => S.result)) === JSON.stringify(exp), 'result in the browser is identical to the direct Python result');
-  ok((await page.textContent('.balance-note')).includes('מתאזן'), 'ledger says it balances');
   const open = exp.sessions.filter((s) => s.status !== 'match').length;
-  ok(await page.locator('.lesson').count() === open, `all ${open} lessons that need work are drawn`);
+
+  // ── home: nothing to see before there are files ──
+  ok(await page.isVisible('.home') && await page.isDisabled('#btn-run'), 'opens on the home screen, with the report button off');
+  ok(await page.getAttribute('#nav a[data-route=gaps]', 'aria-disabled') === 'true', 'gaps and summary are closed until there is a report');
+
+  // ── both files dropped at once, the schedule first and under a meaningless name ──
+  await page.evaluate((files) => {
+    const dt = new DataTransfer();
+    for (const f of files) dt.items.add(new File([Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0))], f.name));
+    document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, [mem('export.xlsx'), mem('darush.xlsx', DARUSH_NAME)].map((f) => ({ name: f.name, b64: f.buffer.toString('base64') })));
+  await page.waitForFunction(() => document.querySelectorAll('.drop.has').length === 2);
+  ok((await page.textContent('#drop-yitzua .fname')) === 'export.xlsx', 'schedule recognised by its content, not its name');
+  ok((await page.textContent('.steps .now')).includes('יצירת דוח'), 'stepper moves to step 2');
+  await page.click('#btn-run');
+  await idle(`S.result && location.hash === '#gaps'`);
+  ok(JSON.stringify(await page.evaluate(() => S.result)) === JSON.stringify(exp), 'result in the browser is identical to the direct Python result');
+
+  // ── gaps screen ──
+  ok(await lessons() === open, `all ${open} lessons that need work are drawn`);
+  ok((await page.textContent('#nav-badge')) === String(open), 'the rail counts the open lessons');
   const gapStudents = exp.sessions.flatMap((s) => s.students.filter((st) => st.gap).map((st) => st.name));
-  const text = await page.textContent('#work');
+  const text = await page.textContent('#view');
   ok(gapStudents.every((n) => text.includes(n)), `all ${gapStudents.length} gap students are on the screen`);
-
-  // ── filters ──
-  await page.click('.ledger .legend >> text=רק בשיבוץ');
-  ok(await page.locator('.lesson').count() === exp.sessions.filter((s) => s.status === 'only_yitzua').length, 'status chip filters');
-  await page.click('text=ביטול הסינון');
-  await page.click('.ledger .legend >> text=נוכחות לא סומנה');
-  ok(await page.locator('.lesson').count() === exp.sessions.filter((s) => s.students.some((st) => st.gap === 'לסמן נוכחות')).length, 'gap-type chip filters');
-  await page.click('text=ביטול הסינון');
-  await page.fill('#q', 'ינון');
-  ok(await page.locator('.group').count() === 1 && (await page.textContent('.group h3')).includes('ינון'), 'search narrows to one tutor');
-  ok(await page.evaluate(() => document.activeElement.id === 'q'), 'search keeps the focus while typing');
-  await page.fill('#q', '');
-  await page.click('#show-ok');
-  ok(await page.locator('.lesson').count() === exp.sessions.length, '"show matched lessons" shows every lesson of both files');
-  await page.click('#show-ok');
-  await page.click('.tutor >> text=יניב כהן');
-  ok(await page.locator('.group').count() === 1, 'picking a tutor shows only that tutor');
-  await page.click('.tutor >> text=כל המתרגלים');
-
-  // ── handled ──
-  await page.locator('.l-done input').first().check();
-  ok((await page.textContent('.progress')).includes('1'), 'progress counts a handled lesson');
-  await page.click('#hide-done');
-  ok(await page.locator('.lesson').count() === open - 1, '"hide handled" removes it from the list');
-  await page.click('#hide-done');
+  await page.click('.tile.t-lesson');
+  ok(await lessons() === exp.sessions.filter((s) => ['only_yitzua', 'only_darush', 'not_compared'].includes(s.status)).length, 'the "lessons in one file only" tile filters');
+  await page.click('.tile.t-lesson');
+  await page.click('.tile.t-attend');
+  ok(await lessons() === exp.sessions.filter((s) => s.students.some((st) => /לסמן/.test(st.gap || ''))).length, 'the attendance tile filters');
+  await page.click('.tile.t-attend');
+  await page.locator('#f-q').pressSequentially('ינון');
+  const who = await page.locator('.lesson .l-who').allTextContents();
+  ok(who.length > 0 && who.every((t) => t.includes('ינון')), 'search narrows to one tutor');
+  ok(await page.evaluate(() => document.activeElement.id === 'f-q'), 'search keeps the focus while typing');
+  await page.click('#f-clear');
+  await page.check('#f-ok');
+  ok(await lessons() === exp.sessions.length, '"matched lessons too" shows every lesson of both files');
+  await page.uncheck('#f-ok');
 
   // ── message for the tutor ──
-  await page.locator('.group', { hasText: 'יניב כהן' }).locator('text=הודעה למתרגל').click();
+  await page.selectOption('#f-tutor', 'יניב כהן');
+  ok((await page.locator('.lesson .l-who').allTextContents()).every((t) => t === 'יניב כהן'), 'picking a tutor shows only that tutor');
+  await page.click('#btn-msg');
   const msg = await page.inputValue('#msg-text');
   ok(msg.includes('היי יניב') && msg.includes('לא סומנה נוכחות'), 'tutor message lists the unmarked attendance');
   await page.click('#dlg-msg [data-close]');
+  await page.click('#f-clear');
+
+  // ── handled ──
+  await page.locator('.lesson .btn.end').first().click();
+  ok((await page.textContent('.progress')).includes('טופלו 1 '), 'progress counts a handled lesson');
+  ok((await page.textContent('#nav-badge')) === String(open - 1), 'and the rail count drops');
+  await page.check('#f-done');
+  ok(await lessons() === open - 1, '"hide handled" removes it from the list');
+  await page.uncheck('#f-done');
 
   // ── Excel ──
   const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.click('#btn-export')]);
   await dl.saveAs(path.join(TMP, 'full.xlsx'));
   ok(await page.evaluate(() => call('report_filename')) === 'דוח_פערים_03.05-07.05.xlsx', 'report is named after the period');
 
-  // ── roster ──
-  ok((await page.textContent('.notices')).includes('רותם'), 'unknown tutor notice shown');
-  await page.locator('.notices li', { hasText: 'רותם' }).locator('text=הוספה למתמטיקה').click();
-  await page.waitForFunction(() => document.querySelector('#busy').hidden && S.result.roster.math.includes('רותם'), null, { timeout: 30000 });
-  ok(!(await page.textContent('.notices')).includes('רותם אינו'), 'adding the tutor to the roster clears the notice');
-  await page.click('#btn-roster');
+  // ── summary screen ──
+  await page.click('#nav a[data-route=summary]');
+  ok((await page.textContent('.ok-note')).includes('מתאזן'), 'summary: the ledger says it balances');
+  await page.locator('.person', { hasText: 'ינון' }).click();
+  await page.waitForSelector('.lessons');
+  ok((await page.locator('.lesson .l-who').allTextContents()).every((t) => t.includes('ינון')), 'a tutor on the summary opens that tutor\'s lessons');
+  await page.click('#f-clear');
+
+  // ── roster: from a notice, and on the settings screen ──
+  await page.click('#attention summary');
+  ok((await page.textContent('#attention')).includes('רותם'), 'unknown tutor notice shown');
+  await page.locator('#attention li', { hasText: 'רותם' }).locator('text=הוספה למתמטיקה').click();
+  await idle(`S.result.roster.math.includes('רותם')`);
+  ok(!(await page.textContent('#view')).includes('רותם אינו'), 'adding the tutor to the roster clears the notice');
+  await page.click('#nav a[data-route=config]');
+  await page.waitForSelector('#lists .list');
+  ok((await page.textContent('#lists .list')).includes('רותם'), 'settings show the roster, with the new tutor');
   await page.click('#roster-reset');
-  await page.waitForFunction(() => document.querySelector('#busy').hidden && !S.result.roster.math.includes('רותם'), null, { timeout: 30000 });
+  await idle(`!S.result.roster.math.includes('רותם')`);
   ok(true, 'roster reset restores the shipped list');
 
-  // ── period ──
+  // ── a date range: a new report ──
+  await page.click('#nav a[data-route=home]');
+  await page.waitForSelector('.home');
+  ok(await page.isVisible('#btn-results'), 'home shows step 3 and a way back to the results');
+  await page.check('#use-range');
   await page.fill('#d-to', '2026-05-04');
   await page.dispatchEvent('#d-to', 'change');
-  await page.waitForFunction(() => document.querySelector('#busy').hidden && S.result.period.to === '2026-05-04', null, { timeout: 30000 });
-  const days = await page.locator('.lesson .l-time > span .num').allTextContents();
+  ok(await page.isEnabled('#btn-run'), 'changing the dates asks for a new report');
+  await page.click('#btn-run');
+  await idle(`S.result && location.hash === '#gaps'`);
+  const days = await page.locator('.day-head .num').allTextContents();
   ok(days.length > 0 && days.every((d) => d === '03.05' || d === '04.05'), 'narrowed period shows only its days: ' + [...new Set(days)].join(','));
   const [dl2] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.click('#btn-export')]);
   await dl2.saveAs(path.join(TMP, 'narrow.xlsx'));
-  await page.click('#d-reset');
-  await page.waitForFunction(() => document.querySelector('#busy').hidden && S.result.period.to === '2026-05-07', null, { timeout: 30000 });
-  ok(await page.evaluate(() => S.result.sessions.length) === exp.sessions.length, 'period reset brings every lesson back');
+
+  // ── history: kept in the browser, survives a reload ──
+  await page.click('#nav a[data-route=history]');
+  await page.waitForSelector('.hist-item');
+  ok(await page.locator('.hist-item').count() === 2, 'both reports are in the history');
+  await page.reload();
+  await page.waitForSelector('.engine.ready', { timeout: 150000 });
+  ok(await page.locator('.hist-item').count() === 2, 'history survives a reload');
+  await page.locator('.hist-item').last().locator('text=פתיחה').click();
+  await page.waitForSelector('.lessons');
+  ok(await lessons() === open && (await page.textContent('.progress')).includes('טופלו 1 '), 'a saved report opens with its lessons and its "handled" marks');
+  ok(await page.isVisible('#banner') && await page.isDisabled('#btn-export'), 'a saved report is marked as such; Excel needs the files again');
 
   // ── a broken file ──
-  await page.setInputFiles('#file-input', [mem('broken.xlsx')]);
+  await page.click('#nav a[data-route=home]');
+  await page.waitForSelector('.home');
+  await page.setInputFiles('#file-darush', [mem('broken.xlsx')]);
+  await page.waitForSelector('#drop-darush.has');
+  await page.setInputFiles('#file-yitzua', [mem('export.xlsx')]);
+  await page.waitForSelector('#drop-yitzua.has');
+  await page.click('#btn-run');
   await page.waitForFunction(() => !document.querySelector('#error').hidden, null, { timeout: 30000 });
   ok((await page.textContent('#error')).includes('פגום'), 'broken file gives a readable Hebrew error');
-  ok(await page.locator('.lesson').count() === 0, 'no stale result is left under an error');
+  ok(await page.isVisible('.home') && await lessons() === 0, 'no stale result is left under an error');
   await browser.close();
   if (server) server.kill();
 
