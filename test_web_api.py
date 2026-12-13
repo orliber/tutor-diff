@@ -354,6 +354,40 @@ class TestLocalServer(Base):
 # web/ — generated files must be current
 # ════════════════════════════════════════════════════════════════════════════════
 
+class TestVersionStamp(unittest.TestCase):
+    """QA #17: the page says which build it is. The version is written into index.html
+    when the site or the Mac app is built (web/stamp_version.py); the copy in the
+    repository always says 'dev'."""
+
+    def _html(self):
+        with open(os.path.join(HERE, 'web', 'index.html'), encoding='utf-8') as f:
+            return f.read()
+
+    def test_the_repository_copy_is_never_stamped(self):
+        self.assertEqual(self._html().count('<meta name="tutor-diff-version" content="dev">'), 1)
+
+    def test_stamp_writes_the_version_and_can_be_repeated(self):
+        import stamp_version
+        once = stamp_version.stamp(self._html(), '2026.12.13-abc1234')
+        self.assertIn('<meta name="tutor-diff-version" content="2026.12.13-abc1234">', once)
+        self.assertNotIn('content="dev"', once)
+        twice = stamp_version.stamp(once, '2027.01.02-def5678')
+        self.assertEqual(twice.count('<meta name="tutor-diff-version"'), 1)
+        self.assertIn('content="2027.01.02-def5678"', twice)
+        self.assertEqual(twice.replace('2027.01.02-def5678', 'dev'), self._html())   # nothing else changed
+
+    def test_a_version_that_is_not_plain_text_is_refused(self):
+        import stamp_version
+        for bad in ('', '"><script>alert(1)</script>', 'a b', 'x' * 80):
+            with self.assertRaises(ValueError, msg=bad):
+                stamp_version.stamp(self._html(), bad)
+
+    def test_a_page_without_the_tag_is_an_error_not_a_silent_no_op(self):
+        import stamp_version
+        with self.assertRaises(ValueError):
+            stamp_version.stamp('<html><head></head></html>', '1.0')
+
+
 class TestGeneratedFiles(unittest.TestCase):
     HINT = 'run:  python3 web/build_web.py'
 

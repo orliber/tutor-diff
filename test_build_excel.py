@@ -573,6 +573,12 @@ class TestNameCleaning(unittest.TestCase):
                      'זום דני לוי', 'תל מונד דני לוי', 'צורן דני לוי'):
             self.assertEqual(be.clean_student_name(note), '', note)
 
+    def test_a_note_about_moving_up_a_grade_is_not_part_of_the_name(self):
+        # QA item 16: "… עולה לח" (moving up to grade 8) reached the message for the tutor
+        self.assertEqual(be.clean_student_name('דנה לוי עולה לח'), 'דנה לוי')
+        self.assertEqual(be.clean_student_name('דנה לוי עולה לכיתה ח'), 'דנה לוי')
+        self.assertTrue(be.names_match(be.clean_student_name('דנה לוי עולה לח'), 'דנה לוי'))
+
     def test_the_old_rule_is_one_switch_away(self):
         with_policy(self, first_name_branch_word='drop')
         self.assertEqual(be.clean_student_name('עמי לוי'), '')
@@ -3513,6 +3519,54 @@ class TestQA6JunkCells(unittest.TestCase):
         res = run(wb1, wb2)
         self.assertEqual(res.differences, [])
         self.assertEqual(len([n for n in res.notices if 'תוכן לא מזוהה' in n['text']]), 1)
+
+
+class TestQA15ExcelBranchLegend(unittest.TestCase):
+    """#15: the list of branches in column B sat beside the data rows, so every row
+    looked as if it belonged to whichever branch happened to be on its line."""
+
+    def _sheet(self):
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+            {'tutor': 'אביבית לוי', 'rows': [('T', '15:00'), ('S', 'טל אור')]},
+            {'tutor': 'ינון שדה', 'rows': [('T', '17:00'), ('S', 'גיא מור')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'נועה שמש')]},
+            {'tutor_loc': 'אביבית - צור יצחק', 'rows': [('T', '15:00'), ('S', 'טל אור'), ('S', 'רון בכר')]},
+            {'tutor_loc': 'ינון - זום', 'rows': [('T', '17:00'), ('S', 'גיא מור'), ('S', 'עומר חן')]},
+        ]}])
+        res = be.compare(wb1, wb2)
+        fd, path = tempfile.mkstemp(suffix='.xlsx'); os.close(fd)
+        self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
+        be.build_report(res.differences, res.tutor_full_map, res.date_range_str, path,
+                        res.empty_sessions, res.missing_darush_sessions, res.notices)
+        from openpyxl import load_workbook
+        return load_workbook(path)['מתמטיקה']
+
+    def test_no_branch_name_beside_a_data_row(self):
+        ws = self._sheet()
+        data = [r for r in range(4, ws.max_row + 1) if ws.cell(r, 7).value or ws.cell(r, 6).value]
+        self.assertGreaterEqual(len(data), 3)
+        for r in data:
+            self.assertIsNone(ws.cell(r, 2).value,
+                              f"row {r}: column B says '{ws.cell(r, 2).value}' beside the row of "
+                              f"'{ws.cell(r, 7).value}' at '{ws.cell(r, 4).value}'")
+
+    def test_the_colours_are_still_explained_under_the_table_as_a_legend(self):
+        ws = self._sheet()
+        last_data = max(r for r in range(4, ws.max_row + 1) if ws.cell(r, 6).value)
+        titles = [r for r in range(1, ws.max_row + 1) if 'מקרא' in str(ws.cell(r, 4).value or '')]
+        self.assertEqual(len(titles), 1)
+        self.assertGreater(titles[0], last_data)
+        legend = [ws.cell(r, 4).value for r in range(titles[0] + 1, ws.max_row + 1) if ws.cell(r, 4).value]
+        self.assertEqual(legend, list(be.BRANCHES_ORDER))
+        # each legend cell carries the colour the data rows of that branch are filled with
+        row_of = {ws.cell(r, 4).value: r for r in range(titles[0] + 1, ws.max_row + 1)}
+        data_fill = {ws.cell(r, 4).value: ws.cell(r, 4).fill.fgColor.rgb for r in range(4, last_data + 1)}
+        for branch in ('צורן', 'צור יצחק', 'זום'):
+            self.assertEqual(ws.cell(row_of[branch], 4).fill.fgColor.rgb, data_fill[branch], branch)
 
 
 class TestQAStudentNamedLikeABranch(unittest.TestCase):

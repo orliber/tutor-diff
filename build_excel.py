@@ -71,6 +71,7 @@ NOISE_WORDS = {
     'שדי','חמד','ויתרתי','עד','בגלל','בדיקה','רפואית','לה','על','חיסור',
     'בית','יצחק','שרונה','גאולים','ירקון','צורן','זום','רופין','חגור','מתן',
     'תל','מונד','אלתרמן','ניצני','עוז','עמי','אסף',
+    'עולה','עולים',          # "… עולה לח": a note about next year's grade
 }
 
 # The NOISE_WORDS that are also ordinary first names. At the START of a cell, followed
@@ -2228,20 +2229,24 @@ def build_report(differences, tutor_full_map, date_range_str, output_path,
             notices_written.add(id(n))
 
         row = state['row']
-        # Branch sidebar col B
-        for bi, branch in enumerate(BRANCHES_ORDER):
-            r = data_start + bi
-            if r >= row: break
-            bc = 'FF' + BRANCH_COLORS.get(branch, BRANCH_COLORS['default'])
-            c = ws.cell(r, 2, branch)
-            c.fill = sfill(bc); c.font = fnt(True, 'FFFFFF', 9)
-            c.alignment = align('center', False); c.border = THIN
-            ws.row_dimensions[r].height = max(ws.row_dimensions[r].height or 0, 18)
-
         row += 2
         c = ws.cell(row, 4, 'פערים קודמים שטרם נסגרו')
         c.font = fnt(True, '888888', 9, True); c.fill = sfill('FFF5F5F5')
         ws.merge_cells(f'D{row}:G{row}')
+
+        # The colour key of the branches. It used to run down column B from the first
+        # data row, so every row of the table had some branch's name beside it — "אלתרמן"
+        # next to a lesson in צור יצחק. It is a legend of the colours in column D, and now
+        # looks like one: under the table, with a title, never beside a data row.
+        row += 2
+        c = ws.cell(row, 4, 'מקרא: צבע השורה לפי סניף')
+        c.font = fnt(True, '888888', 9); c.alignment = align('center', False)
+        for branch in BRANCHES_ORDER:
+            row += 1
+            c = ws.cell(row, 4, branch)
+            c.fill = branch_fill(branch); c.font = fnt(True, '333333', 9)
+            c.alignment = align('center', False); c.border = THIN
+            ws.row_dimensions[row].height = 18
 
     wb = Workbook(); wb.remove(wb.active)
     for subj in REPORT_SUBJECTS:

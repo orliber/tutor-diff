@@ -37,6 +37,11 @@ jobs:
           python3 -m pip install --quiet "openpyxl>=3.1.0,<4.0"
           python3 -m unittest test_build_excel.py test_web_api.py
 
+      # After the tests (they check that the repository copy says "dev"), the page that is
+      # published gets the version of this build, shown in its rail.
+      - name: Stamp the version
+        run: python3 web/stamp_version.py "$(git log -1 --format=%cd --date=format:%Y.%m.%d)-$(git rev-parse --short HEAD)"
+
       - name: Collect the site
         run: |
           mkdir _site
