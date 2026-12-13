@@ -1,0 +1,51 @@
+# Publishes the browser version as a static site on GitHub Pages: the page plus the copy of the
+# Python logic that runs inside the browser. Nothing is uploaded by the site's users — the two
+# Excel files are read and compared in their own browser.
+# Needs, once: repository Settings → Pages → Source: "GitHub Actions".
+name: Site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # test_web_api.py also fails if web/engine.json is not the current build_excel.py + web_api.py,
+      # so the site can never serve older logic than the repository has.
+      - name: Logic tests
+        run: |
+          python3 -m pip install --quiet "openpyxl>=3.1.0,<4.0"
+          python3 -m unittest test_build_excel.py test_web_api.py
+
+      - name: Collect the site
+        run: |
+          mkdir _site
+          cp web/index.html web/demo.json web/engine.json web/pylibs.json _site/
+          touch _site/.nojekyll
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

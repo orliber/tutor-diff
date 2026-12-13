@@ -686,6 +686,17 @@ bash build_web_app.sh       # אריזה לאפליקציה בלחיצה כפו�
 ו-`web/demo.json` (תוצאת שבוע הדוגמה). `test_web_api.py` נכשל אם `engine.json` או
 `demo.json` לא עדכניים — כך תיקון לוגיקה לא יכול "לפספס" את הדפדפן.
 
+**אפליקציית Mac בלי מחשב Mac** — `.github/workflows/mac-app.yml` רץ על כל PR ועל `main`:
+על מחשבי Mac של GitHub (Apple silicon ו-Intel) הוא מריץ את בדיקות הלוגיקה, בונה את
+האפליקציה עם `build_web_app.sh`, מפעיל את האפליקציה הארוזה ובודק שהיא מגישה את הדף,
+מריצה השוואה וכותבת Excel (`web/smoke_packaged.py`), ומצרף את קובצי ה-zip לריצה
+(Actions → הריצה → Artifacts). האפליקציה אינה חתומה אצל Apple, ולכן בפתיחה הראשונה
+צריך לאשר: הגדרות המערכת → פרטיות ואבטחה → "פתח בכל זאת".
+
+**אתר** — `.github/workflows/site.yml` מפרסם את `web/` ל-GitHub Pages בכל push ל-`main`
+(אחרי בדיקות הלוגיקה). דורש הפעלה חד-פעמית: Settings → Pages → Source: "GitHub Actions".
+באתר הקבצים נקראים ומושווים בדפדפן של המשתמש; דבר לא נשלח לשרת.
+
 **בדיקת הדף עצמו** (לא חלק מריצת ה-unittest; דורשת Node + Playwright):
 ```bash
 node web/e2e_test.js           # הדף כפי ש-web_app.py מגיש אותו
