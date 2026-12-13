@@ -837,28 +837,29 @@ def warning_text(item):
                 f"ולכן לא הושווה. יש לכתוב שם משפחה בכותרת העמודה." + who)
     cnt = item['count']
     word = 'שיעור' if cnt == 1 else 'שיעורים'
+    nc = 'לא הושווה' if cnt == 1 else 'לא הושוו'
     times = ', '.join(item.get('times') or [])
     tail = f" (שעות: {times})" if times else ''
     if kind == 'no_sheet':
         return (f"אין עמודה בייצוא שיטס לתאריך זה — {cnt} {word} בדרוש תיקון"
-                f"{tail} לא הושוו. יש לבדוק.")
+                f"{tail} {nc}. יש לבדוק.")
     if kind == 'after_schedule':
         until = item.get('filled_until')
         upto = f" (מולא עד {_ddmm(until)})" if until else ''
-        return f"השיבוץ עוד לא מולא לתאריך הזה{upto} — {cnt} {word} בדרוש תיקון{tail} טרם הושוו."
+        return f"השיבוץ עוד לא מולא לתאריך הזה{upto} — {cnt} {word} בדרוש תיקון{tail} טרם {nc[3:]}."
     if kind == 'timeless':
         return (f"בעמודה בייצוא שיטס יש שמות ללא שעת שיעור — {cnt} {word} בדרוש תיקון{tail} "
-                f"לא הושוו. לבדוק: השעה חסרה בשיבוץ.")
+                f"{nc}. לבדוק: השעה חסרה בשיבוץ.")
     if kind == 'ambiguous':
         first = item['tutor'].split()[0]
         return (f"בדרוש תיקון יש יותר ממתרגל/ת אחד/ת בשם {first} והכותרת בשיבוץ לא מבדילה "
-                f"ביניהם — {cnt} {word}{tail} לא הושוו. יש לכתוב שם משפחה בכותרת העמודה.")
+                f"ביניהם — {cnt} {word}{tail} {nc}. יש לכתוב שם משפחה בכותרת העמודה.")
     if kind == 'cancelled':
         return (f"לפי כותרת העמודה בשיבוץ ('{item.get('header') or ''}') השיעור בוטל — {cnt} {word} "
                 f"בדרוש תיקון{tail}. יש לבדוק ולהסיר ידנית.")
     if POLICY['empty_past_column'] == 'fill':
         return f"ייצוא שיטס ריק — יש {cnt} {word} בדרוש תיקון. יש למלא בייצוא."
-    return (f"העמודה בייצוא שיטס ריקה — {cnt} {word} בדרוש תיקון{tail} לא הושוו. לבדוק עם המתרגל: "
+    return (f"העמודה בייצוא שיטס ריקה — {cnt} {word} בדרוש תיקון{tail} {nc}. לבדוק עם המתרגל: "
             f"אם השיעור התקיים — למלא בשיבוץ; אם לא — להסיר מהמערכת.")
 
 

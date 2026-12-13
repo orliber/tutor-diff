@@ -993,6 +993,62 @@ class TestWorkerPaymentCriticalGaps(unittest.TestCase):
         worker.run()
         return finished, errors
 
+    # ── QA items 1, 8: the wrong file must be refused, with a message that says why ──
+    def _run_paths(self, d, y):
+        worker = appmod.Worker(d, y, False, None, None, self.output)
+        finished, errors = [], []
+        worker.finished.connect(finished.append)
+        worker.error.connect(errors.append)
+        worker.run()
+        return finished, errors
+
+    D_OK = [('01.05.2026', 'יניב כהן', [('14:00', [('יוסי לוי', NONE_FILL), ('דנה כהן', NONE_FILL)])])]
+    Y_OK = [('יום שישי 01.05.2026', 'יניב - צורן', [('14:00', [('יוסי לוי', GREEN)])])]
+
+    def test_an_old_gap_report_chosen_as_darush_is_refused(self):
+        finished, errors = self._run(self.D_OK, self.Y_OK)
+        self.assertEqual(errors, [])
+        report = os.path.join(self._tmp, 'old_report.xlsx')
+        shutil.copy(self.output, report)
+        y = os.path.join(self._tmp, 'yitzua.xlsx')
+        for d_path, y_path, word in ((report, y, '"דרוש תיקון"'), (os.path.join(self._tmp, 'darush.xlsx'), report, '"שיבוץ"')):
+            finished, errors = self._run_paths(d_path, y_path)
+            self.assertEqual(finished, [])
+            self.assertEqual(len(errors), 1)
+            self.assertIn('דוח פערים', errors[0])
+            self.assertIn(word, errors[0])
+
+    def test_two_schedule_files_are_refused(self):
+        a = os.path.join(self._tmp, 'a.xlsx'); b = os.path.join(self._tmp, 'b.xlsx')
+        _write_yitzua(a, self.Y_OK); _write_yitzua(b, self.Y_OK)
+        finished, errors = self._run_paths(a, b)
+        self.assertEqual(finished, [])
+        self.assertEqual(errors, ['שני הקבצים שנבחרו הם קבצי שיבוץ. יש לבחור גם קובץ דרוש תיקון.'])
+
+    def test_two_darush_files_are_refused(self):
+        a = os.path.join(self._tmp, 'a.xlsx'); b = os.path.join(self._tmp, 'b.xlsx')
+        _write_darush(a, self.D_OK); _write_darush(b, self.D_OK)
+        finished, errors = self._run_paths(a, b)
+        self.assertEqual(finished, [])
+        self.assertEqual(errors, ['שני הקבצים שנבחרו הם קבצי דרוש תיקון. יש לבחור גם קובץ שיבוץ.'])
+
+    def test_a_darush_file_with_no_lesson_is_not_no_gaps(self):
+        finished, errors = self._run(
+            [('01.05.2026', 'יניב כהן', [('14:00', [])]), ('02.05.2026', 'יניב כהן', [('16:00', [])])],
+            self.Y_OK)
+        self.assertEqual(finished, [])
+        self.assertEqual(len(errors), 1)
+        self.assertIn('לא נמצא אף שיעור', errors[0])
+        self.assertNotIn('לא נמצאו פערים', errors[0])
+
+    def test_a_schedule_of_another_period_is_not_a_report(self):
+        finished, errors = self._run(
+            self.D_OK, [('יום חמישי 01.05.2025', 'יניב - צורן', [('14:00', [('יוסי לוי', GREEN)])])])
+        self.assertEqual(finished, [])
+        self.assertEqual(len(errors), 1)
+        self.assertIn('לא נמצא אף שיעור בתקופה שנבדקה', errors[0])
+        self.assertIn('01.05.2025', errors[0])
+
     def test_unmarked_attendance_alone_is_a_finding_not_no_gaps(self):
         # The reported bug, through the whole app: rosters identical, tutor
         # marked nothing. Must produce a report — not "the files match".
@@ -1130,8 +1186,10 @@ class TestNewGapTypesInUI(_IsolatedMainWindowTestCase):
              'students': {'עידן ברק': 'הגיע', 'טל אור': 'לא סומן'}},
         ]
         text = ' ## '.join(self._labels(self.win._build_warn_group('ינון לוי', items)))
-        self.assertIn('01.05.2026 — ייצוא שיטס ריק — יש 2 שיעורים בדרוש תיקון', text)
-        self.assertIn('02.05.2026 — אין עמודה בייצוא שיטס לתאריך זה — 1 שיעור בדרוש תיקון', text)
+        self.assertIn('01.05.2026 — העמודה בייצוא שיטס ריקה — 2 שיעורים בדרוש תיקון לא הושוו. '
+                      'לבדוק עם המתרגל: אם השיעור התקיים — למלא בשיבוץ; אם לא — להסיר מהמערכת.', text)
+        self.assertIn('02.05.2026 — אין עמודה בייצוא שיטס לתאריך זה — 1 שיעור בדרוש תיקון '
+                      '(שעות: 16:00) לא הושווה. יש לבדוק.', text)
         self.assertIn('03.05.2026 — שיעור חסר בדרוש תיקון — שיעור של 17:00', text)
         self.assertIn('עידן ברק 🟢', text)
         self.assertIn('טל אור ⬜יש לסמן', text)
