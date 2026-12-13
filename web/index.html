@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tutor-diff-version" content="dev">
 <title>דוח פערים מתרגלים</title>
 <meta name="claude:search" content="מתכנן הפערים: כלי להשוואת שיבוץ המתרגלים מול קובץ דרוש תיקון. סרגל צד עם חמישה מסכים: בית להעלאת שני קובצי ה-Excel, פערים עם כרטיס לכל שיעור ומה צריך לתקן בו, סיכום עם מאזן שיעורים ופילוח לפי סניף, מקצוע ומתרגל, היסטוריה והגדרות לרשימת המתרגלים. כאן הוא נפתח על נתוני דוגמה; בדיקת קבצים אמיתיים והורדת הדוח פועלות כשהכלי רץ מהמחשב. Tutor schedule gap report.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -121,12 +122,15 @@ h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; }
 .empty b { display: block; color: var(--ink); font: 600 18px var(--font-display); margin-bottom: 4px; }
 
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.tiles.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .tile { text-align: start; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px 18px; display: grid; gap: 4px; }
 button.tile:hover { border-color: var(--line-strong); box-shadow: var(--shadow); }
 .tile span { color: var(--ink-2); font-size: 14.5px; font-weight: 600; }
 .tile strong { font: 700 34px/1.05 var(--font-display); font-variant-numeric: tabular-nums; }
 .tile.t-add strong { color: var(--add); } .tile.t-remove strong { color: var(--remove); }
 .tile.t-attend strong { color: var(--attend); } .tile.t-lesson strong { color: var(--lesson); }
+.tile.t-skip strong { color: var(--skip); }
+.tile.t-skip[aria-pressed="true"] { color: var(--skip); background: var(--skip-bg); }
 .tile[aria-pressed="true"] { border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; }
 .tile.t-add[aria-pressed="true"] { color: var(--add); background: var(--add-bg); }
 .tile.t-remove[aria-pressed="true"] { color: var(--remove); background: var(--remove-bg); }
@@ -139,9 +143,10 @@ button.tile:hover { border-color: var(--line-strong); box-shadow: var(--shadow);
 .p-gaps { background: var(--attend-bg); color: var(--attend); }
 .p-only_yitzua { background: var(--lesson-bg); color: var(--lesson); }
 .p-only_darush { background: var(--remove-bg); color: var(--remove); }
-.p-not_compared { background: var(--skip-bg); color: var(--skip); }
+.p-not_compared, .p-later { background: var(--skip-bg); color: var(--skip); }
 .c-match { background: var(--add); } .c-gaps { background: var(--attend); } .c-only_yitzua { background: var(--lesson); }
 .c-only_darush { background: var(--remove); } .c-not_compared { background: var(--skip); }
+.c-later { background: color-mix(in srgb, var(--skip) 45%, var(--surface)); }
 .c-add { background: var(--add); } .c-remove { background: var(--remove); } .c-attend { background: var(--attend); } .c-lesson { background: var(--lesson); }
 .tag { font-size: 13.5px; font-weight: 600; padding: 2px 10px; border-radius: 99px; background: var(--surface-2); color: var(--ink-2); white-space: nowrap; }
 .tag.subject { background: var(--lesson-bg); color: var(--lesson); }
@@ -247,6 +252,14 @@ table.rt .cell { display: inline-flex; align-items: center; gap: 6px; }
 .fig span { color: var(--ink-2); font-size: 14.5px; }
 .ok-note { margin-inline-start: auto; color: var(--add); font-weight: 600; }
 .ok-note.bad { color: var(--remove); }
+.ok-note.warn { color: var(--attend); background: var(--attend-bg); border-radius: 10px; padding: 8px 14px; flex: 1 1 100%; margin-inline-start: 0; }
+.headline { border: 2px solid var(--attend); background: var(--attend-bg); border-radius: var(--r); padding: 14px 18px; display: grid; gap: 4px; }
+.headline b { color: var(--attend); font: 700 18px var(--font-display); }
+.headline p { color: var(--ink); }
+.later { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; background: var(--skip-bg); color: var(--ink-2); border-radius: var(--r); padding: 11px 18px; }
+.later span { flex: 1 1 320px; }
+.roster-msg { color: var(--ink-2); background: var(--skip-bg); border-radius: 10px; padding: 9px 14px; margin-top: 14px; }
+.roster-msg:empty { display: none; }
 .stackbar { display: flex; height: 12px; border-radius: 99px; overflow: hidden; gap: 2px; background: var(--line); }
 .stackbar i { display: block; min-width: 4px; }
 .legend { display: flex; gap: 8px 18px; flex-wrap: wrap; margin-top: 12px; color: var(--ink-2); font-size: 15px; }
@@ -308,7 +321,7 @@ textarea.msg { width: 100%; min-height: 220px; border: 1px solid var(--line-stro
   .nav a svg { display: none; }
   .nav .badge { margin-inline-start: 6px; }
   .stage { padding: 22px 16px 44px; }
-  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tiles, .tiles.five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid2, .lists { grid-template-columns: minmax(0, 1fr); }
   .head h1 { font-size: 25px; }
   .home h1 { font-size: 27px; }
@@ -342,6 +355,7 @@ textarea.msg { width: 100%; min-height: 220px; border: 1px solid var(--line-stro
     <div class="rail-foot">
       <span class="engine loading" id="engine"><i></i><span>טוען את מנוע ההשוואה…</span></span>
       <span>הקבצים נשארים במחשב הזה</span>
+      <span id="version"></span>
     </div>
   </aside>
   <main class="stage">
@@ -381,14 +395,20 @@ const STATUS = {
   only_yitzua:  { label: "חסר בדרוש תיקון",      legend: "רק בשיבוץ",          cls: "only_yitzua" },
   only_darush:  { label: "חסר בשיבוץ",           legend: "רק בדרוש תיקון",     cls: "only_darush" },
   not_compared: { label: "לא הושווה",            legend: "לא הושוו",           cls: "not_compared" },
+  later:        { label: "אחרי סוף השיבוץ",      legend: "אחרי סוף השיבוץ",    cls: "later" },   // not_compared / after_schedule
 };
-const NOTICE_KIND = { former_tutor: "מתרגל שעזב", unknown_tutor: "מתרגל לא מוכר", data: "קובץ", absent_tutors: "לידיעה", accounting: "מאזן" };
+const NOTICE_KIND = { former_tutor: "מתרגל שעזב", unknown_tutor: "מתרגל לא מוכר", data: "קובץ", absent_tutors: "לידיעה", accounting: "מאזן",
+  same_first_name: "שם פרטי זהה", shared_column: "עמודה משותפת", after_schedule: "לידיעה", coverage: "כיסוי" };
+// why a lesson was not compared, as a part of a sentence ("3 …")
+const REASON = { after_schedule: "בתאריכים שהשיבוץ עוד לא מכסה", empty: "בעמודה ריקה בשיבוץ", no_sheet: "בתאריך שאין לו עמודה בשיבוץ",
+  timeless: "בלי שעת שיעור בשיבוץ", ambiguous: "של מתרגלים עם אותו שם פרטי", cancelled: "שבוטלו לפי השיבוץ" };
 
-const KINDS = {                      // the four tiles of the gaps screen
+const KINDS = {                      // the five tiles of the gaps screen
   add:    { label: "תלמידים להוסיף",            types: ["להוסיף", "לא מתעדכן"] },
   remove: { label: "תלמידים להסיר",             types: ["להסיר"] },
   attend: { label: "נוכחות לתיקון",             types: ["לסמן נוכחות", "לסמן באדום", "לסמן בירוק"] },
-  lesson: { label: "שיעורים שקיימים רק בקובץ אחד", statuses: ["only_yitzua", "only_darush", "not_compared"] },
+  lesson: { label: "שיעורים רק בקובץ אחד",      statuses: ["only_yitzua", "only_darush"] },
+  skip:   { label: "שיעורים שלא הושוו",         statuses: ["not_compared"] },
 };
 const BRANCH_COLORS = ["#BCD9F2", "#C8E6C0", "#FBE0B0", "#DDD0F0", "#F8CFC6", "#C5E8DF", "#F3D9E8", "#E3E6B8"];
 const BRANCH_FIXED = { "ירקון": "#BCD9F2", "צורן": "#C8E6C0", "אלתרמן": "#FBE0B0" };
@@ -401,8 +421,8 @@ const S = {
   engine: "loading", route: "home",
   files: { darush: null, yitzua: null },           // {name, bytes, checked}
   useRange: false, from: "", to: "",
-  f: { subject: "all", branch: "all", tutor: "all", kind: "all", q: "", hideDone: false, showOk: false },
-  handled: new Set(),
+  f: { subject: "all", branch: "all", tutor: "all", kind: "all", q: "", hideDone: false, showOk: false, showLater: false },
+  handled: new Map(),                              // lesson id → the signature of its gaps when it was marked
 };
 const $ = (id) => document.getElementById(id);
 
@@ -446,23 +466,28 @@ function gapCounts(list) {
   for (const sx of list) for (const st of sx.students) if (st.gap) c[st.gap] = (c[st.gap] || 0) + 1;
   return c;
 }
+// A lesson the schedule has simply not reached yet (after the last day filled in it) is kept out of
+// the counts and behind a button — the engine marks it `hidden` (see POLICY['after_schedule']).
+const isOpen = (sx) => sx.status !== "match" && !sx.hidden;
+const openOf = (list) => list.filter(isOpen);
 function kindCount(kind, list, counts) {
   const k = KINDS[kind];
-  return k.statuses ? list.filter((sx) => k.statuses.includes(sx.status)).length : k.types.reduce((n, t) => n + (counts[t] || 0), 0);
+  return k.statuses ? list.filter((sx) => k.statuses.includes(sx.status) && !sx.hidden).length : k.types.reduce((n, t) => n + (counts[t] || 0), 0);
 }
 function inKind(sx, kind) {
   const k = KINDS[kind];
-  return k.statuses ? k.statuses.includes(sx.status) : sx.students.some((st) => k.types.includes(st.gap));
+  return k.statuses ? k.statuses.includes(sx.status) && !sx.hidden : sx.students.some((st) => k.types.includes(st.gap));
 }
 function shown() {
   const f = S.f, q = f.q;
   return sessions().filter((sx) => {
+    if (sx.hidden && !f.showLater) return false;
     if (sx.status === "match" && !f.showOk) return false;
     if (f.subject !== "all" && sx.subject !== f.subject) return false;
     if (f.branch !== "all" && sx.location !== f.branch) return false;
     if (f.tutor !== "all" && sx.tutor !== f.tutor) return false;
     if (f.kind !== "all" && !inKind(sx, f.kind)) return false;
-    if (f.hideDone && S.handled.has(sx.id)) return false;
+    if (f.hideDone && isDone(sx)) return false;
     if (q && !sx.tutor.includes(q) && !sx.students.some((st) => st.name.includes(q) || (st.darush_name || "").includes(q))) return false;
     return true;
   }).sort((a, b) => a.date.localeCompare(b.date) || (a.time || "").localeCompare(b.time || "") || a.tutor.localeCompare(b.tutor, "he"));
@@ -472,20 +497,36 @@ function branchColor(name) {
   const i = S.result ? S.result.branches.indexOf(name) : 0;
   return BRANCH_COLORS[(i < 0 ? 0 : i) % BRANCH_COLORS.length];
 }
+const heDate = (iso, year) => (iso ? `${iso.slice(8)}.${iso.slice(5, 7)}` + (year ? `.${iso.slice(0, 4)}` : "") : "");
 function periodText() {
   const p = S.useRange && S.from && S.to ? { from: S.from, to: S.to } : S.result && S.result.period;
   if (!p) return "";
-  const d = (iso) => `${iso.slice(8)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
-  return `${d(p.from)} עד ${d(p.to)}`;
+  return `${heDate(p.from, true)} עד ${heDate(p.to, true)}`;
 }
-function handledKey() {
-  if (S.archived) return S.archived.handledKey;
-  if (S.demo || !S.result) return "td:handled:demo";
-  const f = S.files, p = S.result.period || {};
-  return ["td:handled", p.from, p.to, f.darush && f.darush.bytes.length, f.yitzua && f.yitzua.bytes.length].join(":");
+/* "Handled" marks belong to the lesson (date | tutor | time), not to the bytes of the two files: a
+   re-export of the same period keeps them. A mark also remembers what the lesson's gaps were, so a
+   handled lesson whose gaps CHANGED in a later export is open again — it must not hide a new gap. */
+const HANDLED_KEY = "td:handled:v2";
+const handledKey = () => (S.demo ? "td:handled:demo:v2" : HANDLED_KEY);
+const sigOf = (sx) => [sx.status, sx.reason || "", ...sx.students.map((st) => `${st.name}:${st.gap || ""}`).sort()].join("|");
+const isDone = (sx) => { const v = S.handled.get(sx.id); return v === "*" || (v !== undefined && v === sigOf(sx)); };
+function loadHandled() {
+  let saved = store(handledKey());
+  if (!saved && !S.demo) {
+    // marks made before the key changed (they were kept per pair of file sizes): carried over once
+    saved = {};
+    try {
+      for (const k of Object.keys(localStorage)) {
+        if (!k.startsWith("td:handled:") || k.startsWith("td:handled:demo") || k === HANDLED_KEY) continue;
+        const old = JSON.parse(localStorage.getItem(k));
+        if (Array.isArray(old)) for (const id of old) saved[id] = "*";
+      }
+    } catch (_) {}
+  }
+  S.handled = new Map(Object.entries(saved || {}));
 }
-function loadHandled() { S.handled = new Set(store(handledKey()) || []); }
-function saveHandled() { store(handledKey(), [...S.handled]); }
+function saveHandled() { store(handledKey(), Object.fromEntries(S.handled)); }
+function setDone(sx, done) { if (done) S.handled.set(sx.id, sigOf(sx)); else S.handled.delete(sx.id); saveHandled(); }
 const canExport = () => S.engine === "ready" && S.result && !S.archived;
 
 /* ═══ routing: one screen at a time, named by the hash ═══ */
@@ -509,7 +550,7 @@ function render() {
     if (r === S.route) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     a.setAttribute("aria-disabled", String(!S.result && (r === "gaps" || r === "summary")));
   }
-  const open = sessions().filter((sx) => sx.status !== "match" && !S.handled.has(sx.id)).length;
+  const open = openOf(sessions()).filter((sx) => !isDone(sx)).length;
   $("nav-badge").hidden = !S.result || !open;
   $("nav-badge").textContent = open;
   renderBanner();
@@ -605,7 +646,7 @@ function rangeChanged() {
 /* ── gaps ── */
 function screenGaps() {
   const all = sessions(), counts = gapCounts(all), list = shown(), f = S.f;
-  const open = all.filter((sx) => sx.status !== "match"), done = open.filter((sx) => S.handled.has(sx.id)).length;
+  const open = openOf(all), done = open.filter(isDone).length, later = all.filter((sx) => sx.hidden);
   const tutors = [...new Set(all.map((sx) => sx.tutor))].sort((a, b) => a.localeCompare(b, "he"));
   const set = (patch) => { Object.assign(S.f, patch); render(); };
   const msg = f.tutor !== "all" ? tutorMessage(f.tutor, all.filter((sx) => sx.tutor === f.tutor)) : null;
@@ -614,10 +655,17 @@ function screenGaps() {
     head("הפערים שצריך לתקן", `${periodText()} · ${count(open.length, "שיעור אחד דורש טיפול", "שיעורים דורשים טיפול")}`,
       h("button", { class: "btn primary", type: "button", id: "btn-export", disabled: !canExport(), onclick: exportReport,
         title: S.archived ? "להורדת Excel יש להעלות שוב את הקבצים" : null }, icon(I.down, 18), "הורדת Excel")),
-    h("div", { class: "tiles" }, Object.keys(KINDS).map((k) => h("button", {
+    headline(),
+    h("div", { class: "tiles five" }, Object.keys(KINDS).map((k) => h("button", {
       class: "tile t-" + k, type: "button", "aria-pressed": String(f.kind === k), onclick: () => set({ kind: f.kind === k ? "all" : k }),
     }, h("span", {}, KINDS[k].label), h("strong", {}, kindCount(k, all, counts))))),
     attention(),
+    later.length ? h("div", { class: "later", id: "later" },
+      h("span", {}, `${count(later.length, "שיעור אחד", "שיעורים")} בדרוש תיקון `
+        + (S.result.filled_until ? `בתאריכים שהשיבוץ עוד לא מכסה (אחרי ${heDate(S.result.filled_until)}, היום האחרון שסומנה בו נוכחות)` : "בתקופה שלא מולא בה אף שיעור בשיבוץ")
+        + ` ${later.length === 1 ? "לא הושווה ואינו נספר" : "לא הושוו ואינם נספרים"} כאן. הם כן מופיעים בסיכום ובקובץ ה-Excel.`),
+      h("button", { class: "btn small", type: "button", id: "later-toggle", "aria-pressed": String(f.showLater), onclick: () => set({ showLater: !f.showLater }) },
+        f.showLater ? "הסתרה" : "הצגה")) : null,
     h("div", { class: "card filters" },
       h("div", { class: "seg", role: "group", "aria-label": "מקצוע" }, [["all", "הכל"], ["מתמטיקה", "מתמטיקה"], ["אנגלית", "אנגלית"]].map(([v, l]) =>
         h("button", { type: "button", "aria-pressed": String(f.subject === v), onclick: () => set({ subject: v }) }, l))),
@@ -649,8 +697,14 @@ function byDay(list) {
   }
   return days;
 }
+function headline() {
+  // most of the system export was not compared: the first thing to see, on the gaps screen and the summary
+  const n = S.result.notices.find((x) => x.kind === "coverage");
+  return n ? h("div", { class: "headline", role: "alert" }, h("b", {}, "שימו לב: השיבוץ לא מכסה את כל התקופה"), h("p", {}, uiText(n.text))) : null;
+}
 function attention() {
-  const list = S.result.notices;
+  // the headline and the "after the schedule" line say their own thing in their own place
+  const list = S.result.notices.filter((n) => n.kind !== "coverage" && n.kind !== "after_schedule");
   if (!list.length) return null;
   const warn = list.filter((n) => n.level !== "info").length;
   return h("details", { class: "attention", id: "attention" },
@@ -677,19 +731,18 @@ function student(st, cls, withAtt) {
     m ? h("small", {}, m.direction === "to" ? `עבר/ה לשיעור של ${m.time}${who}` : `עבר/ה מהשיעור של ${m.time}${who}`) : null);
 }
 function lessonCard(sx) {
-  const done = S.handled.has(sx.id), rows = [];
+  const done = isDone(sx), rows = [];
   const row = (cls, label, kids) => rows.push(h("div", {}, h("dt", {}, h("i", { class: "c-" + cls }), label), h("dd", {}, kids)));
-  let explain = null;
+  // what was found and what to do: worded by the engine (build_excel.session_explain), so the page,
+  // the desktop app and the Excel report can never tell three different stories
+  let explain = sx.explain ? uiText(sx.explain) : null;
   if (sx.status === "only_yitzua") {
-    explain = "השיעור מופיע בשיבוץ ואינו קיים בדרוש תיקון. יש לפתוח אותו במערכת עם התלמידים האלה.";
     row("lesson", "תלמידים בשיבוץ", sx.students.map((st) => student(st, "plain", true)));
   } else if (sx.status === "only_darush") {
-    explain = "השיעור רשום בדרוש תיקון ואינו מופיע בשיבוץ. אם לא התקיים, יש להסיר אותו מהמערכת.";
     row("remove", "רשומים במערכת", sx.students.map((st) => student(st, st.gap === "לא מתעדכן" ? "attend" : "remove", false)));
   } else if (sx.status === "not_compared") {
-    explain = sx.reason === "empty" ? "העמודה של המתרגל בשיבוץ ריקה ביום הזה, ולכן אין מול מה להשוות. יש למלא את השיבוץ."
-      : "בשיבוץ אין עמודה לתאריך הזה, ולכן השיעור לא הושווה. יש לבדוק אם חסר גיליון.";
-    row("not_compared", "רשומים במערכת", sx.students.map((st) => student(st, "plain", false)));
+    if (sx.in_yitzua) row("not_compared", "תלמידים בשיבוץ", sx.students.map((st) => student(st, "plain", true)));
+    else row("not_compared", "רשומים במערכת", sx.students.map((st) => student(st, "plain", false)));
   } else {
     for (const type of Object.keys(GAPS)) {
       const sts = sx.students.filter((st) => st.gap === type);
@@ -700,6 +753,10 @@ function lessonCard(sx) {
   const how = (st) => st.name_match === "fuzzy" ? "זוהה לפי איות דומה" : st.name_match === "first_name" ? "זוהה לפי שם פרטי" : "";
   const cell = (present, att, name) => present ? h("span", { class: "cell" }, att !== undefined ? attDot(att) : null, name || "רשום") : h("span", { class: "muted" }, "אין");
   const both = sx.status === "match" || sx.status === "gaps";
+  const byFirst = sx.students.filter((st) => st.name_match === "first_name");
+  const pill = sx.status === "not_compared" && sx.reason === "after_schedule" ? ["later", STATUS.later.label]
+    : sx.status === "only_darush" && sx.reason === "cancelled" ? ["only_darush", "בוטל בשיבוץ, רשום במערכת"]
+    : [sx.status, STATUS[sx.status].label];
   return h("article", { class: "lesson" + (done ? " done" : ""), dataset: { id: sx.id } },
     h("div", { class: "l-top" },
       h("span", { class: "l-when num" }, sx.time || "ללא שעה"),
@@ -707,11 +764,14 @@ function lessonCard(sx) {
         onclick: () => { S.f.tutor = S.f.tutor === sx.tutor ? "all" : sx.tutor; render(); } }, sx.tutor),
       sx.location ? h("span", { class: "tag branch", style: `background:${branchColor(sx.location)}` }, sx.location) : null,
       h("span", { class: "tag subject" }, sx.subject),
-      sx.status !== "gaps" ? h("span", { class: "pill p-" + sx.status }, STATUS[sx.status].label) : null,
-      sx.status === "match" ? null : h("button", { class: "btn small end" + (done ? " quiet" : ""), type: "button", "aria-pressed": String(done),
-        onclick: () => { done ? S.handled.delete(sx.id) : S.handled.add(sx.id); saveHandled(); render(); } }, done ? "טופל ✓" : "סמן כטופל")),
+      sx.status !== "gaps" ? h("span", { class: "pill p-" + pill[0] }, pill[1]) : null,
+      sx.status === "match" || sx.hidden ? null : h("button", { class: "btn small end" + (done ? " quiet" : ""), type: "button", "aria-pressed": String(done),
+        onclick: () => { setDone(sx, !done); render(); } }, done ? "טופל ✓" : "סמן כטופל")),
     sx.match === "fuzzy_time" ? h("p", { class: "l-note" }, "בדרוש תיקון השיעור רשום ב-", num(sx.darush_time), ". הותאם לפי שעה קרובה.") : null,
     sx.match === "fuzzy_tutor" ? h("p", { class: "l-note" }, "שם המתרגל בשיבוץ כתוב אחרת: " + sx.canon) : null,
+    sx.match === "by_names" ? h("p", { class: "l-note" }, "השעה חסרה בשיבוץ מעל השמות האלה. השיעור הותאם לפי שמות התלמידים.") : null,
+    sx.shared_with && sx.shared_with.length ? h("p", { class: "l-note" }, "עמודה משותפת עם " + sx.shared_with.join(" ו") + ". השיעור שויך לפי מי שרשום עליו בדרוש תיקון.") : null,
+    byFirst.length ? h("p", { class: "l-note" }, "הותאם לפי שם פרטי בלבד: " + byFirst.map((st) => `${st.name} ↔ ${st.darush_name}`).join(", ") + ". כדאי לוודא שזה אותו תלמיד.") : null,
     explain ? h("p", { class: "explain" }, explain) : null,
     rows.length ? h("dl", { class: "acts-list" }, rows) : null,
     both ? h("details", { class: "roster" },
@@ -728,22 +788,29 @@ function lessonCard(sx) {
 /* ── summary ── */
 function screenSummary() {
   const all = sessions(), counts = gapCounts(all);
-  const by = { match: 0, gaps: 0, only_yitzua: 0, only_darush: 0, not_compared: 0 };
-  for (const sx of all) by[sx.status]++;
-  const inY = by.match + by.gaps + by.only_yitzua, inD = by.match + by.gaps + by.only_darush + by.not_compared;
+  const by = { match: 0, gaps: 0, only_yitzua: 0, only_darush: 0, not_compared: 0, later: 0 }, why = {};
+  for (const sx of all) {
+    by[sx.status === "not_compared" && sx.reason === "after_schedule" ? "later" : sx.status]++;
+    if (sx.status === "not_compared") why[sx.reason] = (why[sx.reason] || 0) + 1;
+  }
+  const inY = all.filter((sx) => sx.in_yitzua).length, inD = all.filter((sx) => sx.in_darush).length;
+  const skipped = by.not_compared + by.later;
+  const whyText = Object.keys(REASON).filter((r) => why[r]).map((r) => `${why[r]} ${REASON[r]}`).join(", ");
   const totalGaps = Object.values(counts).reduce((a, b) => a + b, 0);
   const warn = S.result.notices.filter((n) => n.level !== "info").length;
   const balanced = S.result.accounting.balanced, total = all.length || 1;
-  const tally = (key) => { const m = new Map(); for (const sx of all) { const n = sx.students.filter((st) => st.gap).length; if (n && sx[key]) m.set(sx[key], (m.get(sx[key]) || 0) + n); } return [...m.entries()].sort((a, b) => b[1] - a[1]); };
+  const NO_BRANCH = "ללא סניף";
+  const tally = (key) => { const m = new Map(); for (const sx of all) { const n = sx.students.filter((st) => st.gap).length, label = sx[key] || (key === "location" ? NO_BRANCH : ""); if (n && label) m.set(label, (m.get(label) || 0) + n); } return [...m.entries()].sort((a, b) => b[1] - a[1]); };
   const bars = (rows, color) => { const max = Math.max(1, ...rows.map((r) => r[1])); return h("div", { class: "bars" }, rows.map(([label, n]) =>
     h("div", { class: "bar" }, h("span", {}, label), h("span", { class: "track" }, h("i", { style: `width:${(n / max) * 100}%;background:${color(label)}` })), h("b", {}, n)))); };
   const att = { "הגיע": 0, "לא הגיע": 0, "לא סומן": 0 };
   for (const sx of all) for (const st of sx.students) if (st.in_yitzua && st.attendance in att) att[st.attendance]++;
-  const people = [...new Set(all.map((sx) => sx.tutor))].map((t) => [t, all.filter((sx) => sx.tutor === t && sx.status !== "match").length])
+  const people = [...new Set(all.map((sx) => sx.tutor))].map((t) => [t, all.filter((sx) => sx.tutor === t && isOpen(sx)).length])
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "he"));
   const tile = (cls, label, n) => h("div", { class: "tile" + (cls ? " t-" + cls : "") }, h("span", {}, label), h("strong", {}, n));
   return h("section", { class: "stack" },
     head("סיכום מהיר", periodText()),
+    headline(),
     h("div", { class: "tiles" }, tile("", "סך הפערים", totalGaps), tile("add", "להוסיף", kindCount("add", all, counts)),
       tile("remove", "להסיר", kindCount("remove", all, counts)), tile("attend", "התראות על הקבצים", warn)),
     h("div", { class: "grid2" },
@@ -751,13 +818,16 @@ function screenSummary() {
         h("div", { class: "ledger-figs" },
           h("div", { class: "fig" }, h("strong", {}, inY), h("span", {}, "שיעורים בשיבוץ")),
           h("div", { class: "fig" }, h("strong", {}, inD), h("span", {}, "שיעורים בדרוש תיקון")),
-          h("div", { class: "fig" }, h("strong", {}, all.length - by.match), h("span", {}, "דורשים טיפול")),
-          h("span", { class: "ok-note" + (balanced ? "" : " bad") }, balanced ? "המאזן מתאזן: כל שיעור משני הקבצים נבדק." : "המאזן לא מתאזן. ייתכן ששיעור לא נבדק.")),
+          h("div", { class: "fig" }, h("strong", {}, openOf(all).length), h("span", {}, "דורשים טיפול")),
+          h("span", { class: "ok-note" + (!balanced ? " bad" : skipped ? " warn" : "") },
+            !balanced ? "המאזן לא מתאזן. ייתכן ששיעור לא נבדק."
+              : skipped ? `המאזן מתאזן, אבל ${count(skipped, "שיעור אחד לא הושווה", "שיעורים לא הושוו")}: ${whyText}.`
+              : "המאזן מתאזן: כל שיעור משני הקבצים הושווה.")),
         h("div", { class: "stackbar", role: "img", "aria-label": "חלוקת השיעורים לפי מצב" },
           Object.keys(by).filter((k) => by[k]).map((k) => h("i", { class: "c-" + k, style: `flex:${by[k] / total}`, title: `${STATUS[k].legend}: ${by[k]}` }))),
         h("div", { class: "legend" }, Object.keys(by).map((k) => h("span", {}, h("i", { class: "c-" + k }), STATUS[k].legend, h("b", {}, by[k]))))),
       h("div", { class: "card" }, h("h2", {}, "פערים לפי סניף"),
-        tally("location").length ? bars(tally("location"), (l) => `color-mix(in srgb, ${branchColor(l)} 70%, #7A6248)`) : h("p", { class: "muted" }, "אין פערים.")),
+        tally("location").length ? bars(tally("location"), (l) => (l === NO_BRANCH ? "var(--skip)" : `color-mix(in srgb, ${branchColor(l)} 70%, #7A6248)`)) : h("p", { class: "muted" }, "אין פערים.")),
       h("div", { class: "card" }, h("h2", {}, "מה צריך לתקן"),
         Object.keys(counts).length ? bars(Object.keys(GAPS).filter((t) => counts[t]).map((t) => [GAPS[t].short, counts[t]]),
           (l) => `var(--${Object.values(GAPS).find((g) => g.short === l).cls})`) : h("p", { class: "muted" }, "אין פערים.")),
@@ -777,23 +847,34 @@ function history() { return store(HISTORY_KEY) || []; }
 function remember() {
   // kept in this browser only; the newest first. If storage is full, older entries go first.
   const now = new Date(), pad = (n) => String(n).padStart(2, "0");
-  const all = S.result.sessions, counts = gapCounts(all);
+  // The numbers are the ones on the screen: of the period that was asked for (a narrowed report
+  // holds the whole export in `result`; the page shows the part inside the range).
+  const all = sessions(), counts = gapCounts(all), p = S.result.period || {};
+  const files = [S.files.darush.name, S.files.yitzua.name];
   const entry = {
     id: now.getTime(), when: `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`,
-    period: periodText(), files: [S.files.darush.name, S.files.yitzua.name], handledKey: handledKey(),
-    open: all.filter((sx) => sx.status !== "match").length, add: kindCount("add", all, counts), remove: kindCount("remove", all, counts),
+    period: periodText(), files, useRange: S.useRange, from: S.from, to: S.to,
+    key: [p.from, p.to, S.useRange ? `${S.from}~${S.to}` : "", ...files].join("|"),
+    open: openOf(all).length, add: kindCount("add", all, counts), remove: kindCount("remove", all, counts),
     attend: kindCount("attend", all, counts), result: S.result,
   };
-  let list = [entry, ...history().filter((e) => e.handledKey !== entry.handledKey)].slice(0, HISTORY_MAX);
-  while (list.length) {
-    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(list)); return; } catch (_) { list = list.slice(0, -1); }
+  const older = history().filter((e) => (e.key || e.handledKey) !== entry.key).slice(0, HISTORY_MAX - 1);
+  // a full browser storage: make room by letting the oldest reports go, and say what happened
+  for (let keep = older.length; keep >= 0; keep--) {
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify([entry, ...older.slice(0, keep)]));
+      if (keep < older.length) toast(`ההיסטוריה מלאה: ${count(older.length - keep, "הדוח הישן ביותר נמחק", "הדוחות הישנים ביותר נמחקו")} כדי לפנות מקום.`);
+      return;
+    } catch (_) { /* try with one report less */ }
   }
+  toast("הדוח לא נשמר בהיסטוריה: אין מקום פנוי בדפדפן. הדוח עצמו תקין.");
 }
 function screenHistory() {
   const list = history();
   const openEntry = (e) => {
-    S.result = e.result; S.archived = e; S.demo = false; S.useRange = false;
-    S.from = e.result.period ? e.result.period.from : ""; S.to = e.result.period ? e.result.period.to : "";
+    S.result = e.result; S.archived = e; S.demo = false;
+    S.useRange = !!e.useRange;                 // a narrowed report opens narrowed, as it was on the screen
+    S.from = e.from || (e.result.period ? e.result.period.from : ""); S.to = e.to || (e.result.period ? e.result.period.to : "");
     resetFilters(); loadHandled(); go("gaps");
   };
   return h("section", { class: "stack" },
@@ -811,7 +892,7 @@ function screenHistory() {
 }
 
 /* ── config ── */
-let draft = null;
+let draft = null, rosterNote = "";
 function screenConfig() {
   const r = S.result ? S.result.roster : (store("td:roster") || null);
   if (!draft) draft = r ? { math: [...r.math], eng: [...r.eng], former: Object.keys(r.former || {}), formerSubj: { ...(r.former || {}) } } : null;
@@ -819,26 +900,41 @@ function screenConfig() {
     head("הגדרות", "רשימת המתרגלים קובעת לאיזה מקצוע משויך כל מתרגל. היא אינה מסננת: מתרגל שאינו ברשימה עדיין נבדק ומופיע בדוח, עם התראה."),
     h("div", { class: "card" }, h("h2", {}, "רשימת המתרגלים"),
       draft ? h("div", { class: "lists", id: "lists" }) : h("p", { class: "muted" }, "הרשימה תוצג אחרי יצירת דוח או פתיחת הדוגמה."),
+      draft ? h("p", { class: "roster-msg", id: "roster-msg", role: "status" }, rosterNote) : null,
       draft ? h("div", { class: "card-foot" },
         h("span", { class: "muted" }, "השינויים נשמרים בדפדפן הזה."),
         h("button", { class: "btn end", type: "button", id: "roster-reset", onclick: resetRoster }, "חזרה לרשימה המקורית"),
         h("button", { class: "btn primary", type: "button", id: "roster-save", onclick: () => applyRoster(rosterPayload()) }, "שמירה")) : null),
     h("div", { class: "card" }, h("h2", {}, "סימוני ״טופל״"),
-      h("p", { class: "muted" }, "הסימונים נשמרים בדפדפן לכל זוג קבצים בנפרד."),
-      h("div", { class: "card-foot" }, h("button", { class: "btn", type: "button", id: "handled-clear", disabled: !S.handled.size,
-        onclick: () => { S.handled.clear(); saveHandled(); render(); toast("הסימונים נוקו"); } }, "ניקוי הסימונים של הדוח הנוכחי"))));
+      h("p", { class: "muted" }, "הסימונים נשמרים בדפדפן הזה לפי השיעור (תאריך, מתרגל ושעה), ולכן נשארים גם אחרי ייצוא מחדש של הקבצים. שיעור שסומן ״טופל״ והפערים בו השתנו חוזר להיות פתוח."),
+      h("div", { class: "card-foot" }, h("button", { class: "btn", type: "button", id: "handled-clear", disabled: !(S.result && S.result.sessions.some(isDone)),
+        onclick: () => { for (const sx of S.result.sessions) S.handled.delete(sx.id); saveHandled(); render(); toast("הסימונים נוקו"); } }, "ניקוי הסימונים של הדוח הנוכחי"))));
 }
 function drawRoster() {
   if (!draft || !$("lists")) return;
   const col = (key, title, text) => {
     const input = h("input", { type: "text", placeholder: "שם פרטי", "aria-label": "שם להוספה ל" + title, id: "add-" + key });
+    // every outcome is said: a name that was refused, shortened, already there, or moved between lists
+    const say = (text) => { rosterNote = text; $("roster-msg").textContent = text; };
     const add = () => {
-      const v = input.value.trim().split(/\s+/)[0];
-      if (!v) return;
-      if (key === "former") { draft.math = draft.math.filter((n) => n !== v); draft.eng = draft.eng.filter((n) => n !== v); }
-      else draft.former = draft.former.filter((n) => n !== v);
-      if (!draft[key].includes(v)) draft[key].push(v);
-      drawRoster(); $("add-" + key).focus();
+      const raw = input.value.trim().replace(/\s+/g, " ");
+      if (!raw) return say("יש להקליד שם פרטי של מתרגל.");
+      if (!/^[A-Za-z\u05D0-\u05EA][A-Za-z\u05D0-\u05EA'\u05F3\- ]*$/.test(raw)) return say(`"${raw}" לא נוסף: שם של מתרגל יכול להכיל אותיות בלבד.`);
+      const v = raw.split(" ")[0];
+      let note = raw !== v ? `הרשימה היא לפי שם פרטי, ולכן נלקח רק "${v}". שני מתרגלים עם אותו שם פרטי מזוהים לפי הקבצים עצמם, בלי צורך ברשימה. ` : "";
+      if (draft[key].includes(v)) return say(note + `"${v}" כבר ברשימה של ${title}.`);
+      if (key === "former") {
+        const from = [draft.math.includes(v) && "מתמטיקה", draft.eng.includes(v) && "אנגלית"].filter(Boolean);
+        draft.math = draft.math.filter((n) => n !== v); draft.eng = draft.eng.filter((n) => n !== v);
+        note += `${v} הועבר/ה ל״עזבו״` + (from.length ? ` והוסר/ה מ${from.join(" ומ")}.` : ".");
+      } else {
+        const back = draft.former.includes(v);
+        draft.former = draft.former.filter((n) => n !== v);
+        note += back ? `${v} הוחזר/ה מ״עזבו״ ל${title}.` : `${v} נוסף/ה ל${title}.`;
+      }
+      draft[key].push(v);
+      rosterNote = note + " השינוי ייכנס לתוקף אחרי ״שמירה״.";
+      drawRoster(); $("roster-msg").textContent = rosterNote; $("add-" + key).focus();
     };
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
     return h("div", { class: "list" }, h("h3", {}, title), h("p", {}, text),
@@ -858,6 +954,7 @@ function rosterPayload() {
   return { math: draft.math, eng: draft.eng, former };
 }
 async function applyRoster(roster) {
+  rosterNote = "";
   store("td:roster", roster);
   if (S.engine !== "ready") { toast(S.engine === "preview" ? "בתצוגה המקדימה הרשימה נשמרת, אך הדוח אינו מחושב מחדש" : "הרשימה נשמרה ותחול כשהמנוע ייטען"); return; }
   await call("set_roster_json", JSON.stringify(roster));
@@ -867,7 +964,7 @@ async function applyRoster(roster) {
 }
 async function resetRoster() {
   try { localStorage.removeItem("td:roster"); } catch (_) {}
-  draft = null;
+  draft = null; rosterNote = "";
   if (S.engine !== "ready") { render(); return; }
   await call("reset_roster");
   if (S.result && !S.archived) await analyze(); else render();
@@ -883,13 +980,22 @@ async function quickRoster(canon, key) {
 
 /* ═══ message to the tutor: only what the tutor has to complete in the schedule ═══ */
 function tutorMessage(name, sessions) {
-  const lines = [];
+  // Nothing about a date the schedule has not reached yet, nothing the tutor already answered in
+  // the schedule (a lesson cancelled in the column header), and the student's name as the system
+  // spells it where there is one — a schedule cell often carries a note after the name.
+  const lines = [], once = new Set();
+  const add = (key, text) => { if (!once.has(key)) { once.add(key); lines.push("• " + text); } };
   for (const sx of sessions) {
+    if (sx.hidden || sx.reason === "after_schedule") continue;
     const when = `${sx.day} ב-${sx.time}`;
-    const unmarked = sx.students.filter((st) => st.in_yitzua && st.attendance === "לא סומן").map((st) => st.name);
-    if (unmarked.length) lines.push(`• ${when}: לא סומנה נוכחות ל${unmarked.join(", ")}`);
-    if (sx.status === "only_darush") lines.push(`• ${when}: השיעור רשום במערכת ולא מופיע בשיבוץ. האם התקיים?`);
-    if (sx.status === "not_compared" && sx.reason === "empty") lines.push(`• ${when}: העמודה שלך בשיבוץ ריקה, והשיעור רשום במערכת`);
+    const unmarked = sx.students.filter((st) => st.in_yitzua && st.attendance === "לא סומן").map((st) => st.darush_name || st.name);
+    if (unmarked.length) add(sx.id + "u", `${when}: לא סומנה נוכחות ל${unmarked.join(", ")}`);
+    if (sx.match === "by_names") add(sx.id + "t", `${sx.day}: חסרה שעה מעל השמות של השיעור (במערכת הוא רשום ב-${sx.time}). אפשר להוסיף את השעה בשיבוץ?`);
+    if (sx.status === "only_darush" && !sx.reason) add(sx.id, `${when}: השיעור רשום במערכת ולא מופיע בשיבוץ. האם התקיים?`);
+    if (sx.status !== "not_compared") continue;
+    if (sx.reason === "empty") add(sx.id, `${when}: העמודה שלך בשיבוץ ריקה, והשיעור רשום במערכת. אם התקיים, אפשר למלא את השיבוץ? אם לא, אשמח לדעת`);
+    else if (sx.reason === "timeless") add(sx.date + "t", `${sx.day}: חסרה שעה מעל חלק מהשמות בעמודה שלך, ולכן אי אפשר לבדוק אותם. אפשר להוסיף את השעה?`);
+    else if (sx.reason === "ambiguous") add(sx.date + "a", `${sx.day}: אפשר לכתוב גם שם משפחה בכותרת העמודה שלך? יש עוד מתרגל/ת בשם ${name.split(" ")[0]}`);
   }
   if (!lines.length) return null;
   const p = S.result.period;
@@ -908,7 +1014,7 @@ function guessKind(name) {
   if (/תוכנית|כיתה|דרוש|\d{4}-\d{2}-\d{2}-to-/i.test(name)) return "darush";
   return null;
 }
-function resetFilters() { S.f = { subject: "all", branch: "all", tutor: "all", kind: "all", q: "", hideDone: false, showOk: false }; }
+function resetFilters() { S.f = { subject: "all", branch: "all", tutor: "all", kind: "all", q: "", hideDone: false, showOk: false, showLater: false }; }
 async function takeFiles(fileList, preferred) {
   if (S.engine === "preview") { toast("בתצוגה המקדימה אין בדיקת קבצים. הפעילו את האפליקציה מהמחשב."); return; }
   const picked = [...fileList].filter((f) => /\.xlsx$/i.test(f.name));
@@ -1145,6 +1251,11 @@ window.addEventListener("drop", (e) => {
 
 /* ═══ start ═══ */
 route();
+// which build this is: stamped into the <meta> by web/stamp_version.py when the site or the Mac app is built
+{
+  const v = (document.querySelector('meta[name="tutor-diff-version"]') || {}).content || "dev";
+  $("version").textContent = v === "dev" ? "גרסת פיתוח" : "גרסה " + v;
+}
 initEngine();
 </script>
 </body>

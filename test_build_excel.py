@@ -10,6 +10,7 @@ import os
 import random
 import tempfile
 import unittest
+from collections import Counter
 from datetime import datetime, time as dt_time
 
 from openpyxl import Workbook, load_workbook
@@ -370,10 +371,12 @@ class TestDarushOnlyAndCoverage(unittest.TestCase):
         diffs, tfm, drange, empty, missing = be.run_comparison(wb1, wb2)
         # No per-student 'להסיר' flood for a week ייצוא שיטס simply doesn't have...
         self.assertEqual(diffs, [])
-        # ...but the lesson is not ignored either: one "no column for this date"
-        # warning per tutor per date (see TestLessonOnlyInDarush for the details).
+        # ...but the lesson is not ignored either: one "not compared" item per tutor per
+        # date. Nothing at all is filled in the schedule, so the reason is "the schedule
+        # has not reached this date" (a hole INSIDE a filled schedule is 'no_sheet' —
+        # see TestLessonOnlyInDarush and TestQA3AfterTheSchedule).
         self.assertEqual([(e['kind'], e['canon'], e['count']) for e in empty],
-                         [('no_sheet', 'יניב', 1)])
+                         [('after_schedule', 'יניב', 1)])
 
     def test_darush_subject_used_when_session_missing_from_yitzua_entirely(self):
         # "דקל" is in MATH_TUTORS only -> tutor_subject(canon, None) would default
@@ -463,7 +466,7 @@ class TestNotInSystem(unittest.TestCase):
 # ═══════════════════════════════════════════════════════════════════════════════
 
 class TestTutorCollision(unittest.TestCase):
-    def test_two_different_tutors_same_first_name_raises(self):
+    def test_two_different_tutors_same_first_name_are_kept_apart(self):
         wb1 = make_darush_wb([
             {'date': '10.05.2026', 'tutor': 'דקל כהן',
              'rows': [('T', '16:00'), ('S', 'אבי כרמל')]},
@@ -473,11 +476,15 @@ class TestTutorCollision(unittest.TestCase):
         wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
             {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'דקל - זום', 'rows': [('T', '16:00')]},
         ]}])
-        with self.assertRaises(ValueError) as ctx:
-            be.run_comparison(wb1, wb2)
-        msg = str(ctx.exception)
+        # This used to raise and block the whole report (QA report 13.12.2026, #5). The
+        # two are now kept apart by their full names — see TestQA5SameFirstName.
+        res = be.compare(wb1, wb2)
+        self.assertEqual(sorted(res.tutor_full_map.values()), ['דקל כהן', 'דקל לוי'])
+        self.assertEqual(sorted(k for k in res.tutor_full_map), ['דקל כהן', 'דקל לוי'])
+        msg = ' '.join(n['text'] for n in res.notices if n['kind'] == 'same_first_name')
         self.assertIn('דקל כהן', msg)
         self.assertIn('דקל לוי', msg)
+        self.assertTrue(res.accounting['balanced'])
 
     def test_same_tutor_repeated_across_dates_does_not_raise(self):
         wb1 = make_darush_wb([
@@ -547,13 +554,41 @@ class TestNameCleaning(unittest.TestCase):
     def test_strips_parenthetical_note(self):
         self.assertEqual(be.clean_student_name('יעל קורדובר (לא נכנסת למערכת)'), 'יעל קורדובר')
 
+    def test_zoom_before_the_name_is_dropped_and_the_name_kept(self):
+        self.assertEqual(be.clean_student_name('זום נועם- השלמה'), 'נועם')
+        self.assertEqual(be.clean_student_name('זום דנה לוי'), 'דנה לוי')
+        self.assertEqual(be.clean_student_name('דנה לוי זום'), 'דנה לוי')
+        self.assertEqual(be.clean_student_name('זום'), '')
+        self.assertEqual(be.clean_student_name('זום ח'), '')
+        self.assertEqual(be.clean_student_name('דנה לוי השלמה'), 'דנה לוי')
+
     def test_noise_word_mid_name_truncates(self):
         # Decision #3: documented, accepted limitation — NOT a bug to fix.
         self.assertEqual(be.clean_student_name('גיל עוז'), 'גיל')
 
-    def test_noise_word_as_first_token_empties_name(self):
-        # Decision #3: worst-case manifestation of the same tradeoff — the whole name
-        # can vanish if the noise word is the FIRST token. Documented, not fixed.
+    def test_first_name_that_is_also_a_branch_word_is_kept(self):
+        # Was "Decision #3: documented, not fixed" ('עמי לוי' → ''): the real schedules
+        # turned out to hold about a hundred such cells each (students whose first name
+        # is אסף / מתן / יצחק), every one of them dropped from the comparison without a
+        # word. A first-name-like branch word FOLLOWED by a real name word is a student.
+        self.assertEqual(be.clean_student_name('עמי לוי'), 'עמי לוי')
+        self.assertEqual(be.clean_student_name('אסף כהן ט'), 'אסף כהן')
+        self.assertEqual(be.clean_student_name('יצחק לוי עד 5.1'), 'יצחק לוי')
+        self.assertEqual(be.clean_student_name('מתן בן-דוד'), 'מתן בן-דוד')
+
+    def test_a_branch_word_that_is_not_followed_by_a_name_is_still_a_note(self):
+        for note in ('מתן', 'אסף', 'עמי אסף', 'מתן זום', 'אסף 5.1', 'יצחק ט', 'ניצני עוז',
+                     'תל מונד דני לוי', 'צורן דני לוי'):
+            self.assertEqual(be.clean_student_name(note), '', note)
+
+    def test_a_note_about_moving_up_a_grade_is_not_part_of_the_name(self):
+        # QA item 16: "… עולה לח" (moving up to grade 8) reached the message for the tutor
+        self.assertEqual(be.clean_student_name('דנה לוי עולה לח'), 'דנה לוי')
+        self.assertEqual(be.clean_student_name('דנה לוי עולה לכיתה ח'), 'דנה לוי')
+        self.assertTrue(be.names_match(be.clean_student_name('דנה לוי עולה לח'), 'דנה לוי'))
+
+    def test_the_old_rule_is_one_switch_away(self):
+        with_policy(self, first_name_branch_word='drop')
         self.assertEqual(be.clean_student_name('עמי לוי'), '')
 
     def test_names_match_same_first_name_typo_tolerant(self):
@@ -1759,7 +1794,8 @@ class TestLessonOnlyInDarush(unittest.TestCase):
         ])
         wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
             {'day_header': H1, 'tutor_loc': 'ינון - גאולים', 'rows': [('T', '16:00'), ('S', 'דני לוי')]},
-            {'day_header': H2, 'tutor_loc': 'יניב - גאולים', 'rows': []},
+            # D2 is a day the schedule IS filled for (יניב taught) — and ינון is not on it
+            {'day_header': H2, 'tutor_loc': 'יניב - גאולים', 'rows': [('T', '16:00'), ('S', 'טל אור')]},
         ]}])
         diffs, *_ = be.run_comparison(wb1, wb2)
         self.assertEqual(sig(diffs), [('ינון לוי', DT2, '17:00', 'להסיר', 'מאיה כץ')])
@@ -1768,16 +1804,21 @@ class TestLessonOnlyInDarush(unittest.TestCase):
         wb1 = make_darush_wb([
             {'date': D1, 'tutor': 'ינון לוי',
              'rows': [('T', '16:00'), ('S', 'דני לוי'), ('T', '18:00'), ('S', 'מאיה כץ')]},
+            {'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'טל אור')]},
         ])
         wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
             {'day_header': H1, 'tutor_loc': 'ינון - גאולים', 'rows': [('T', '16:00'), ('T', '18:00')]},
+            # the day itself is filled (יניב's column is) — only ינון's column is empty
+            {'tutor_loc': 'יניב - צורן', 'rows': [('T', '16:00'), ('S', 'טל אור')]},
         ]}])
         res, report, counts = run_and_report(self, wb1, wb2)
         self.assertEqual(res.differences, [])
         self.assertEqual([(e['kind'], e['canon'], e['count']) for e in res.empty_sessions],
                          [('empty', 'ינון', 2)])
-        self.assertIn('ייצוא שיטס ריק — יש 2 שיעורים בדרוש תיקון',
-                      notes_of(report, 'מתמטיקה', 'ינון'))
+        note = notes_of(report, 'מתמטיקה', 'ינון')
+        self.assertIn('העמודה בייצוא שיטס ריקה — 2 שיעורים בדרוש תיקון (שעות: 16:00, 18:00)', note)
+        # decision of 13.12.2026: check with the tutor — never an automatic "remove"
+        self.assertIn('אם השיעור התקיים — למלא בשיבוץ; אם לא — להסיר מהמערכת', note)
         self.assertEqual(counts['empty_sessions'], 1)
 
     def test_date_with_no_schedule_column_is_reported_not_ignored(self):
@@ -1995,7 +2036,7 @@ class TestNewTutorsBasicChecks(unittest.TestCase):
                         'בשיעור של 17:00 - להסיר את: רון בכר, טל אור',
                         'שיעור של 19:00 קיים בייצוא שיטס בלבד', 'אורי כץ 🟢', 'בר סבן ⬜יש לסמן',
                         'שיעור של 16:00 קיים בייצוא שיטס בלבד', 'נוי פז',
-                        'ייצוא שיטס ריק — יש 1 שיעור בדרוש תיקון'):
+                        'העמודה בייצוא שיטס ריקה — 1 שיעור בדרוש תיקון'):
                     self.assertIn(expected, note)
                 self.assertNotIn('ללא פערים', note)
                 self.assertEqual(counts, {'diffs': 6, 'missing_darush_sessions': 2,
@@ -2373,7 +2414,7 @@ class TestReportCoverage(unittest.TestCase):
                     'students': {'דני לוי': 'הגיע'}}]
         counts = be.build_report([], {}, 'x', path, empty, missing)
         report = read_report(path)
-        self.assertIn('יש 3 שיעורים בדרוש תיקון', notes_of(report, 'אנגלית', 'פלוני'))
+        self.assertIn(' 3 שיעורים בדרוש תיקון', notes_of(report, 'אנגלית', 'פלוני'))
         self.assertIn('שיעור של 17:00', notes_of(report, 'מתמטיקה', 'אלמוני'))
         self.assertEqual((counts['empty_sessions'], counts['missing_darush_sessions']), (1, 1))
 
@@ -2381,8 +2422,8 @@ class TestReportCoverage(unittest.TestCase):
         # entries shaped the way they were before 'kind'/'students' existed
         self.assertEqual(be.warning_kind({'count': 2}), 'empty')
         self.assertEqual(be.warning_kind({'time': '16:00'}), 'missing_darush')
-        self.assertIn('יש 2 שיעורים', be.warning_text({'count': 2}))
-        self.assertIn('יש 1 שיעור ', be.warning_text({'count': 1}))
+        self.assertIn(' 2 שיעורים', be.warning_text({'count': 2}))
+        self.assertIn(' 1 שיעור ', be.warning_text({'count': 1}))
         self.assertEqual(be.warning_text({'time': '16:00'}),
                          'שיעור חסר בדרוש תיקון — שיעור של 16:00 קיים בייצוא שיטס בלבד')
 
@@ -2503,6 +2544,9 @@ class TestNothingIsDroppedRandomized(unittest.TestCase):
         d_tutors = {k[1] for k in darush}
         name = lambda c: full[c] if c in d_tutors else c
         diffs, missing, no_sheet = set(), set(), {}
+        # the last day inside the period on which the schedule holds a student
+        y_dates = [k[0] for k in yitzua if lo <= k[0] <= hi]
+        filled_until = max(y_dates) if y_dates else None
         for key, y_sts in yitzua.items():
             date, canon, t = key
             if not (lo <= date <= hi):
@@ -2527,12 +2571,14 @@ class TestNothingIsDroppedRandomized(unittest.TestCase):
             date, canon, t = key
             if key in yitzua:
                 continue
-            if date == skipped_date:
-                no_sheet.setdefault((name(canon), date), []).append(t)
+            if filled_until is None or date > filled_until:
+                no_sheet.setdefault((name(canon), date, 'after_schedule'), []).append(t)
+            elif date == skipped_date:
+                no_sheet.setdefault((name(canon), date, 'no_sheet'), []).append(t)
             else:
                 for st in d_sts:
                     diffs.add((name(canon), date, t, 'להסיר', st))
-        return diffs, missing, {(k[0], k[1], len(v)) for k, v in no_sheet.items()}
+        return diffs, missing, {(k[0], k[1], len(v), k[2]) for k, v in no_sheet.items()}
 
     def test_result_and_report_match_the_hand_computed_truth(self):
         for seed in range(60):
@@ -2549,9 +2595,8 @@ class TestNothingIsDroppedRandomized(unittest.TestCase):
                 self.assertEqual({(m['tutor'], m['date'], m['time'], frozenset(m['students']))
                                   for m in res.missing_darush_sessions}, exp_missing)
                 self.assertEqual(len(res.missing_darush_sessions), len(exp_missing))
-                self.assertEqual({(e['tutor'], e['date'], e['count']) for e in res.empty_sessions},
-                                 exp_no_sheet)
-                self.assertTrue(all(e['kind'] == 'no_sheet' for e in res.empty_sessions))
+                self.assertEqual({(e['tutor'], e['date'], e['count'], e['kind'])
+                                  for e in res.empty_sessions}, exp_no_sheet)
 
                 # every gap is on a row of the Excel report, on its subject's sheet
                 self.assertEqual(counts['diffs'], len(exp_diffs))
@@ -2573,8 +2618,10 @@ class TestNothingIsDroppedRandomized(unittest.TestCase):
                 for e in res.empty_sessions:
                     rows = [r for r in rows_of(report, e['subject'], e['tutor'].split()[0])
                             if r['date'] == e['date'].strftime('%d.%m')
-                            and 'אין עמודה בייצוא שיטס' in r['note']]
+                            and r['note'] == be.warning_text(e)]
                     self.assertEqual(len(rows), 1, e)
+                    self.assertIn('אין עמודה בייצוא שיטס' if e['kind'] == 'no_sheet'
+                                  else 'השיבוץ עוד לא מולא לתאריך הזה', rows[0]['note'])
 
                 # the ledger: every lesson of either file, each with exactly one status
                 d_tutors = {k[1] for k in darush}
@@ -2646,7 +2693,8 @@ class TestLedgerAndAccounting(unittest.TestCase):
             ('יניב', '20:00', 'only_yitzua'), ('ינון', '15:00', 'not_compared'),
             ('סיגל', '15:00', 'not_compared')]))
         reasons = {sx['canon']: sx['reason'] for sx in res.sessions if sx['status'] == 'not_compared'}
-        self.assertEqual(reasons, {'סיגל': 'empty', 'ינון': 'no_sheet'})
+        # D2 has no column — and nothing in the schedule is filled past D1
+        self.assertEqual(reasons, {'סיגל': 'empty', 'ינון': 'after_schedule'})
         acc = res.accounting
         self.assertEqual((acc['darush_lessons'], acc['yitzua_lessons']), (5, 3))
         self.assertEqual((acc['match'], acc['gaps'], acc['only_yitzua'], acc['only_darush'],
@@ -2871,3 +2919,955 @@ class TestMovedStudent(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# QA report of 13.12.2026 — one class per finding. Every workbook here is invented.
+# ═══════════════════════════════════════════════════════════════════════════════
+
+def run(wb1, wb2, date_range=None):
+    import contextlib, io
+    with contextlib.redirect_stdout(io.StringIO()):
+        return be.compare(wb1, wb2, date_range)
+
+
+def lessons(res, **want):
+    """Ledger lessons matching every given field."""
+    return [sx for sx in res.sessions if all(sx.get(k) == v for k, v in want.items())]
+
+
+def removes(res):
+    return [d for d in res.differences if d['type'] == be.GAP_REMOVE]
+
+
+def with_policy(testcase, **changes):
+    """Switch one of the recorded decisions for the length of a test."""
+    old = dict(be.POLICY)
+    be.POLICY.update(changes)
+    testcase.addCleanup(lambda: (be.POLICY.clear(), be.POLICY.update(old)))
+
+
+class TestQA1WrongFiles(unittest.TestCase):
+    """#1: a file that is not דרוש תיקון must never end in "everything matches"."""
+
+    def _schedule(self, header='יום ראשון 10.05.2026'):
+        return make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': header, 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'נועה שמש')]}]}])
+
+    def test_an_old_gap_report_as_darush_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'old.xlsx')
+            d = {'tutor': 'יניב כהן', 'date': datetime(2026, 5, 10), 'time': '16:00',
+                 'type': be.GAP_ADD, 'student': 'דני לוי', 'attendance': 'הגיע',
+                 'subject': 'מתמטיקה', 'location': 'צורן'}
+            import contextlib, io
+            with contextlib.redirect_stdout(io.StringIO()):
+                be.build_report([d], {'יניב': 'יניב כהן'}, '10.05.2026 — 10.05.2026', path)
+            old_report = load_workbook(path)
+        problem = be.input_problem(old_report, self._schedule())
+        self.assertIsNotNone(problem)
+        self.assertIn('דוח פערים', problem)
+
+    def test_darush_without_a_single_lesson_is_refused(self):
+        wb1 = make_darush_wb([{'date': '10.05.2026', 'tutor': 'יניב כהן', 'rows': []}])
+        res = run(wb1, self._schedule())
+        self.assertEqual(res.accounting['darush_lessons'], 0)
+        problem = be.input_problem(wb1, self._schedule(), res)
+        self.assertIn('דרוש תיקון', problem)
+        self.assertIn('שיעור', problem)
+
+    def test_schedule_without_a_lesson_in_the_period_is_refused(self):
+        wb1 = make_darush_wb([{'date': '10.05.2026', 'tutor': 'יניב כהן',
+                               'rows': [('T', '16:00'), ('S', 'דני לוי')]}])
+        wb2 = self._schedule('יום ראשון 08.03.2026')        # two months earlier
+        res = run(wb1, wb2)
+        problem = be.input_problem(wb1, wb2, res)
+        self.assertIn('שיבוץ', problem)
+        self.assertIn('08.03.2026', problem)                 # where the schedule does have lessons
+
+    def test_a_normal_pair_has_no_problem(self):
+        wb1 = make_darush_wb([{'date': '10.05.2026', 'tutor': 'יניב כהן',
+                               'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'נועה שמש')]}])
+        res = run(wb1, self._schedule())
+        self.assertIsNone(be.input_problem(wb1, self._schedule(), res))
+
+    def test_two_schedule_files_get_their_own_message(self):
+        problem = be.input_problem(self._schedule(), self._schedule())
+        self.assertIn('שני הקבצים', problem)
+        self.assertIn('שיבוץ', problem)
+
+    def test_two_darush_files_get_their_own_message(self):
+        wb1 = make_darush_wb([{'date': '10.05.2026', 'tutor': 'יניב כהן',
+                               'rows': [('T', '16:00'), ('S', 'דני לוי')]}])
+        wb1b = make_darush_wb([{'date': '10.05.2026', 'tutor': 'יניב כהן',
+                                'rows': [('T', '16:00'), ('S', 'דני לוי')]}])
+        problem = be.input_problem(wb1, wb1b)
+        self.assertIn('שני הקבצים', problem)
+        self.assertIn('דרוש תיקון', problem)
+
+
+class TestQA2SharedColumn(unittest.TestCase):
+    """#2: a schedule column headed by two tutors ("עמית ואביבית - צור יצחק")."""
+
+    def _schedule(self, header='עמית ואביבית - צור יצחק'):
+        return make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': header,
+             'rows': [('T', '14:45'), ('S', 'דני לוי'), ('S', 'נועה שמש'),
+                      ('T', '16:15'), ('S', 'טל אור'), ('S', 'גיא מור')]}]}])
+
+    def test_each_lesson_goes_to_the_tutor_darush_lists(self):
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'עמית כהן',
+             'rows': [('T', '14:45'), ('S', 'דני לוי'), ('S', 'נועה שמש')]},
+            {'tutor': 'אביבית לוי', 'rows': [('T', '16:15'), ('S', 'טל אור'), ('S', 'גיא מור')]},
+        ])
+        res = run(wb1, self._schedule())
+        self.assertEqual(res.differences, [])
+        self.assertEqual([(sx['canon'], sx['time'], sx['status']) for sx in
+                          sorted(res.sessions, key=lambda s: s['time'])],
+                         [('עמית', '14:45', 'match'), ('אביבית', '16:15', 'match')])
+        self.assertEqual(lessons(res, canon='עמית')[0]['shared_with'], ['אביבית לוי'])
+        self.assertEqual(lessons(res, canon='אביבית')[0]['shared_with'], ['עמית כהן'])
+        self.assertTrue(res.accounting['balanced'])
+
+    def test_notice_names_the_tutor_missing_from_darush(self):
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'עמית כהן',
+             'rows': [('T', '14:45'), ('S', 'דני לוי'), ('S', 'נועה שמש'),
+                      ('T', '16:15'), ('S', 'טל אור'), ('S', 'גיא מור')]},
+        ])
+        res = run(wb1, self._schedule())
+        self.assertEqual(res.differences, [])
+        self.assertEqual({sx['canon'] for sx in res.sessions}, {'עמית'})
+        shared = [n for n in res.notices if n['kind'] == 'shared_column']
+        self.assertEqual(len(shared), 1)
+        self.assertIn('אביבית', shared[0]['text'])
+        self.assertIn('משותפת', shared[0]['text'])
+        self.assertIn('10.05.2026', shared[0]['text'])
+        # …and אביבית is not reported as "not found in either file": she is in a header
+        absent = [n for n in res.notices if n['kind'] == 'absent_tutors']
+        self.assertTrue(all('אביבית' not in n['text'] for n in absent))
+
+    def test_a_lesson_darush_lists_under_neither_stays_with_the_first_name(self):
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'עמית כהן',
+             'rows': [('T', '14:45'), ('S', 'דני לוי'), ('S', 'נועה שמש')]},
+        ])
+        res = run(wb1, self._schedule())
+        only = lessons(res, status='only_yitzua')
+        self.assertEqual([(sx['canon'], sx['time']) for sx in only], [('עמית', '16:15')])
+        self.assertEqual(only[0]['shared_with'], ['אביבית'])
+        self.assertEqual(len(res.missing_darush_sessions), 1)
+
+    def test_header_without_a_dash(self):
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'ניצן בר',
+             'rows': [('T', '14:45'), ('S', 'דני לוי'), ('S', 'נועה שמש')]},
+            {'tutor': 'ענבר גל', 'rows': [('T', '16:15'), ('S', 'טל אור'), ('S', 'גיא מור')]},
+        ])
+        res = run(wb1, self._schedule('ניצן וענבר צור יצחק'))
+        self.assertEqual(res.differences, [])
+        self.assertEqual({(sx['canon'], sx['time']) for sx in res.sessions},
+                         {('ניצן', '14:45'), ('ענבר', '16:15')})
+        self.assertEqual({sx['location'] for sx in res.sessions}, {'צור יצחק'})
+
+    def test_same_hour_for_both_is_split_by_the_students(self):
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'עמית כהן',
+             'rows': [('T', '14:45'), ('S', 'טל אור'), ('S', 'גיא מור')]},
+            {'tutor': 'אביבית לוי', 'rows': [('T', '14:45'), ('S', 'דני לוי'), ('S', 'נועה שמש')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'עמית ואביבית - צור יצחק',
+             'rows': [('T', '14:45'), ('S', 'דני לוי'), ('S', 'נועה שמש')]}]}])
+        res = run(wb1, wb2)
+        self.assertEqual(lessons(res, status='match')[0]['canon'], 'אביבית')
+        # עמית's own 14:45 is still a lesson that is in דרוש תיקון only
+        self.assertEqual([(sx['canon'], sx['status']) for sx in lessons(res, canon='עמית')],
+                         [('עמית', 'only_darush')])
+
+    def test_a_second_word_that_is_not_a_tutor_is_not_a_shared_column(self):
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'עמית כהן',
+             'rows': [('T', '14:45'), ('S', 'דני לוי'), ('S', 'נועה שמש'),
+                      ('T', '16:15'), ('S', 'טל אור'), ('S', 'גיא מור')]}])
+        res = run(wb1, self._schedule('עמית ותיקים - צור יצחק'))
+        self.assertEqual([n for n in res.notices if n['kind'] == 'shared_column'], [])
+        self.assertTrue(all(sx['shared_with'] is None for sx in res.sessions))
+
+    def test_recorded_alternative_first_name_only(self):
+        with_policy(self, shared_column='first')
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'עמית כהן',
+             'rows': [('T', '14:45'), ('S', 'דני לוי'), ('S', 'נועה שמש')]},
+            {'tutor': 'אביבית לוי', 'rows': [('T', '16:15'), ('S', 'טל אור'), ('S', 'גיא מור')]},
+        ])
+        res = run(wb1, self._schedule())
+        self.assertEqual({sx['canon'] for sx in res.sessions if sx['in_yitzua']}, {'עמית'})
+        self.assertEqual(len([n for n in res.notices if n['kind'] == 'shared_column']), 1)
+
+
+class TestQA3CancelledAndEmptyColumns(unittest.TestCase):
+    """#3: "חולה התבטל" in the header, an empty column on a past date, and dates the
+    schedule has not reached yet. Three decisions of 13.12.2026 — see DECISIONS.md."""
+
+    def _darush(self):
+        return make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'ענבר גל',
+             'rows': [('T', '13:45'), ('S', 'דני לוי'), ('S', 'נועה שמש'),
+                      ('T', '15:15'), ('S', 'טל אור')]},
+            {'tutor': 'אלכס רום', 'rows': [('T', '16:00'), ('S', 'גיא מור'), ('S', 'עומר חן')]},
+            {'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+            {'date': '12.05.2026', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+        ])
+
+    def _schedule(self, cancelled_rows):
+        return make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'ענבר - צור יצחק חולה התבטל',
+             'rows': cancelled_rows},
+            {'tutor_loc': 'אלכס- עמיאסף', 'rows': []},
+            {'tutor_loc': 'יניב - צורן', 'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+            {'day_header': 'יום שלישי 12.05.2026', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+        ]}])
+
+    STRUCK = [('T', '13:45'), ('S', 'דני לוי', None, True), ('S', 'נועה שמש', None, True),
+              ('T', '15:15'), ('S', 'טל אור', None, True)]
+
+    def test_cancelled_per_header_is_a_gap_to_remove(self):
+        for rows in (self.STRUCK, []):
+            res = run(self._darush(), self._schedule(rows))
+            mine = sorted(lessons(res, canon='ענבר'), key=lambda s: s['time'])
+            self.assertEqual([(sx['status'], sx['reason']) for sx in mine],
+                             [('only_darush', 'cancelled')] * 2)
+            self.assertEqual(sorted(d['student'] for d in removes(res) if d['tutor'] == 'ענבר גל'),
+                             ['דני לוי', 'טל אור', 'נועה שמש'])
+            self.assertIn('בוטל', be.session_explain(mine[0]))
+            self.assertIn('חולה התבטל', be.session_explain(mine[0]))
+            self.assertTrue(res.accounting['balanced'])
+
+    def test_cancel_word_with_students_in_the_column_is_compared_normally(self):
+        rows = [('T', '13:45'), ('S', 'דני לוי'), ('S', 'נועה שמש'), ('T', '15:15'), ('S', 'טל אור')]
+        res = run(self._darush(), self._schedule(rows))
+        self.assertEqual([sx['status'] for sx in lessons(res, canon='ענבר')], ['match', 'match'])
+
+    def test_a_cancel_word_in_the_DAY_header_removes_nothing_by_itself(self):
+        # Only the tutor's own column header is a cancellation (DECISIONS.md, ג). A
+        # whole day headed "בוטל" is compared like any other day.
+        wb1 = make_darush_wb([{'date': '10.05.2026', 'tutor': 'יניב כהן',
+                               'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'טל אור')]}])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026 בוטל', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'טל אור')]}]}])
+        res = run(wb1, wb2)
+        self.assertEqual([sx['status'] for sx in res.sessions], ['match'])
+        self.assertEqual(res.differences, [])
+
+    def test_recorded_alternative_cancelled_is_only_checked(self):
+        with_policy(self, cancelled_column='check')
+        res = run(self._darush(), self._schedule(self.STRUCK))
+        self.assertEqual({(sx['status'], sx['reason']) for sx in lessons(res, canon='ענבר')},
+                         {('not_compared', 'cancelled')})
+        self.assertEqual([d for d in removes(res) if d['tutor'] == 'ענבר גל'], [])
+
+    def test_empty_column_on_a_past_date_is_checked_with_the_tutor_not_removed(self):
+        res = run(self._darush(), self._schedule(self.STRUCK))
+        mine = lessons(res, canon='אלכס')
+        self.assertEqual([(sx['status'], sx['reason']) for sx in mine], [('not_compared', 'empty')])
+        self.assertEqual([d for d in res.differences if d['tutor'] == 'אלכס רום'], [])
+        text = be.session_explain(mine[0])
+        self.assertIn('אם השיעור התקיים', text)
+        self.assertIn('להסיר', text)
+        self.assertNotIn('יש למלא את השיבוץ.', text)
+        es = [e for e in res.empty_sessions if e['canon'] == 'אלכס']
+        self.assertEqual(len(es), 1)
+        self.assertIn('אם', be.warning_text(es[0]))
+
+    def test_recorded_alternatives_for_an_empty_past_column(self):
+        with_policy(self, empty_past_column='remove')
+        res = run(self._darush(), self._schedule(self.STRUCK))
+        self.assertEqual([(sx['status'], sx['reason']) for sx in lessons(res, canon='אלכס')],
+                         [('only_darush', 'empty')])
+        self.assertEqual(sorted(d['student'] for d in removes(res) if d['tutor'] == 'אלכס רום'),
+                         ['גיא מור', 'עומר חן'])
+        be.POLICY['empty_past_column'] = 'fill'
+        res = run(self._darush(), self._schedule(self.STRUCK))
+        mine = lessons(res, canon='אלכס')
+        self.assertEqual([(sx['status'], sx['reason']) for sx in mine], [('not_compared', 'empty')])
+        self.assertIn('למלא', be.session_explain(mine[0]))
+        self.assertNotIn('אם השיעור התקיים', be.session_explain(mine[0]))
+
+
+class TestQA3AfterTheSchedule(unittest.TestCase):
+    """Lessons in דרוש תיקון on dates after the last day anyone filled in the schedule."""
+
+    def _files(self):
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+            {'date': '11.05.2026', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+            {'date': '12.05.2026', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+            {'tutor': 'אלכס רום', 'rows': [('T', '17:00'), ('S', 'גיא מור')]},
+            {'date': '13.05.2026', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+            {'date': '17.05.2026', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+            # 11.05 has no column at all — a hole INSIDE the filled part
+            {'day_header': 'יום שלישי 12.05.2026', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+            {'tutor_loc': 'אלכס - מתן', 'rows': []},
+            # 13.05: the column exists but nobody has filled that day yet
+            {'day_header': 'יום רביעי 13.05.2026', 'tutor_loc': 'יניב - צורן', 'rows': [('T', '16:00')]},
+            # 17.05: no sheet yet
+        ]}])
+        return wb1, wb2
+
+    def test_reasons(self):
+        res = run(*self._files())
+        got = {(sx['date'].day, sx['canon']): (sx['status'], sx['reason']) for sx in res.sessions}
+        self.assertEqual(got, {
+            (10, 'יניב'): ('match', None),
+            (11, 'יניב'): ('not_compared', 'no_sheet'),
+            (12, 'יניב'): ('match', None),
+            (12, 'אלכס'): ('not_compared', 'empty'),
+            (13, 'יניב'): ('not_compared', 'after_schedule'),
+            (17, 'יניב'): ('not_compared', 'after_schedule'),
+        })
+        self.assertEqual(res.accounting['after_schedule'], 2)
+        self.assertEqual(res.accounting['filled_until'], '2026-05-12')
+        self.assertTrue(res.accounting['balanced'])
+        self.assertEqual(removes(res), [])
+
+    def test_names_written_ahead_do_not_count_as_filled(self):
+        # Seen in the real files: a tutor types next week's regular students in advance.
+        # Those cells have no attendance colour. "Filled" means attendance was marked —
+        # otherwise one pre-typed column would make every other tutor's column on that
+        # future day look like "an empty column on a day that has passed".
+        wb1, wb2 = self._files()
+        ws1, ws2 = wb1.active, wb2['שבוע1']
+        ws1.cell(2, 7, 'אלכס רום')          # 17.05, next to יניב's column
+        ws1.cell(5, 7, '17:00'); ws1.cell(6, 7, 'גיא מור')
+        ws2.cell(1, 5, 'יום ראשון 17.05.2026')
+        ws2.cell(2, 5, 'אלכס - מתן'); ws2.cell(4, 5, '17:00'); ws2.cell(5, 5, 'גיא מור')   # no colour
+        ws2.cell(2, 6, 'יניב - צורן')        # יניב's column for that day: still empty
+        res = run(wb1, wb2)
+        self.assertEqual(res.accounting['filled_until'], '2026-05-12')
+        got = {(sx['date'].day, sx['canon']): (sx['status'], sx['reason']) for sx in res.sessions}
+        self.assertEqual(got[(17, 'יניב')], ('not_compared', 'after_schedule'))
+        # the lesson that IS written is compared as always
+        self.assertEqual(got[(17, 'אלכס')], ('gaps', None))
+        self.assertEqual([d['type'] for d in res.differences if d['date'].day == 17], [be.GAP_UNMARKED])
+
+    def test_a_tutor_who_did_fill_that_later_day_keeps_the_missing_lesson_as_a_gap(self):
+        # Found by re-running the independent check on the real files: after the last
+        # day with marked attendance, a tutor had already typed two lessons for a later
+        # day, and דרוש תיקון listed a THIRD lesson for that tutor that day. The two were
+        # compared, the third was hidden as "after the schedule". But for this tutor the
+        # schedule does cover that day — the lesson is missing from it, and that is a gap.
+        wb1, wb2 = self._files()
+        ws1, ws2 = wb1.active, wb2['שבוע1']
+        ws1.cell(7, 6, '18:00'); ws1.cell(8, 6, 'גיא מור')      # 17.05 יניב: a second lesson
+        ws2.cell(1, 5, 'יום ראשון 17.05.2026')
+        ws2.cell(2, 5, 'יניב - צורן'); ws2.cell(4, 5, '16:00'); ws2.cell(5, 5, 'מאיה כץ')  # no colour
+        res = run(wb1, wb2)
+        self.assertEqual(res.accounting['filled_until'], '2026-05-12')
+        got = {(sx['date'].day, sx['time']): (sx['status'], sx['reason'])
+               for sx in res.sessions if sx['canon'] == 'יניב'}
+        self.assertEqual(got[(17, '16:00')], ('gaps', None))
+        self.assertEqual(got[(17, '18:00')], ('only_darush', None))
+        self.assertEqual([(d['date'].day, d['time'], d['student']) for d in res.differences
+                          if d['type'] == be.GAP_REMOVE], [(17, '18:00', 'גיא מור')])
+        # the day he has NOT filled stays "after the schedule"
+        self.assertEqual(got[(13, '16:00')], ('not_compared', 'after_schedule'))
+        self.assertTrue(res.accounting['balanced'])
+
+    def test_without_any_attendance_mark_the_last_day_with_names_counts(self):
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+            {'date': '11.05.2026', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'מאיה כץ', None)]}]}])
+        res = run(wb1, wb2)
+        self.assertEqual(res.accounting['filled_until'], '2026-05-10')
+
+    def test_text_names_the_last_filled_day(self):
+        res = run(*self._files())
+        sx = lessons(res, reason='after_schedule')[0]
+        self.assertIn('12.05', be.session_explain(sx))
+        kinds = Counter(be.warning_kind(e) for e in res.empty_sessions)
+        self.assertEqual(kinds, {'no_sheet': 1, 'empty': 1, 'after_schedule': 2})
+        note = [n for n in res.notices if n['kind'] == 'after_schedule']
+        self.assertEqual(len(note), 1)
+        self.assertIn('12.05.2026', note[0]['text'])
+        self.assertIn('2 ', note[0]['text'])
+
+    def test_headline_only_when_most_lessons_were_not_compared(self):
+        # here 4 of the 6 lessons could not be compared — that is worth a headline
+        res = run(*self._files())
+        head = [n for n in res.notices if n['kind'] == 'coverage']
+        self.assertEqual(len(head), 1)
+        self.assertEqual(head[0]['level'], 'warn')
+        self.assertIn('4 מתוך 6', head[0]['text'])
+        self.assertIn('12.05.2026', head[0]['text'])
+        # …and with one lesson out of three after the schedule's end, it is not
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+            {'date': '11.05.2026', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+            {'date': '12.05.2026', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+            {'day_header': 'יום שני 11.05.2026', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+        ]}])
+        res = run(wb1, wb2)
+        self.assertEqual([n for n in res.notices if n['kind'] == 'coverage'], [])
+        self.assertEqual(res.accounting['after_schedule'], 1)
+
+
+class TestQA4NamesWithoutATime(unittest.TestCase):
+    """#4: students typed with no time cell above them — and a time typed as 1203."""
+
+    A = [('S', 'דני לוי'), ('S', 'נועה שמש'), ('S', 'רון בכר')]
+    B = [('S', 'טל אור'), ('S', 'גיא מור'), ('S', 'עומר חן'), ('S', 'מאיה כץ')]
+    C = [('S', 'עידו ברק'), ('S', 'הדס נחום')]
+
+    def _darush(self):
+        return make_darush_wb([{'date': '10.05.2026', 'tutor': 'גריפין שדה',
+                                'rows': [('T', '13:30')] + self.A + [('T', '15:00')] + self.B
+                                        + [('T', '16:30')] + self.C}])
+
+    def _schedule(self, rows):
+        return make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'גריפין-שרונה', 'rows': rows}]}])
+
+    def test_blocks_are_matched_to_darush_by_their_students(self):
+        rows = self.A + [('T', 1203.0)] + self.B + [('T', '16:30')] + self.C
+        res = run(self._darush(), self._schedule(rows))
+        self.assertEqual(res.differences, [])
+        got = sorted((sx['time'], sx['status'], sx['match']) for sx in res.sessions)
+        self.assertEqual(got, [('13:30', 'match', 'by_names'), ('15:00', 'match', 'by_names'),
+                               ('16:30', 'match', 'exact')])
+        self.assertTrue(res.accounting['balanced'])
+        self.assertEqual(res.accounting['by_names'], 2)
+
+    def test_first_student_typed_in_the_row_of_the_time(self):
+        # The real 02.08 column: row 3 — where the first time normally is — holds the
+        # first student. He used to be read as a "label" and dropped, so the lesson came
+        # out with a false "להסיר".
+        wb2 = self._schedule([self.A[1], self.A[2], ('T', 1203.0)] + self.B + [('T', '16:30')] + self.C)
+        wb2['שבוע1'].cell(3, 1, self.A[0][1]).fill = PatternFill(fill_type='solid', fgColor=GREEN)
+        res = run(self._darush(), wb2)
+        self.assertEqual(res.differences, [])
+        self.assertEqual(sorted((sx['time'], sx['status'], sx['match']) for sx in res.sessions),
+                         [('13:30', 'match', 'by_names'), ('15:00', 'match', 'by_names'),
+                          ('16:30', 'match', 'exact')])
+
+    def test_a_note_in_the_row_of_the_time_is_still_just_a_note(self):
+        rows = [('T', '13:30')] + self.A + [('T', '15:00')] + self.B + [('T', '16:30')] + self.C
+        for note in ('שיעור השלמה', 'מתמטיקה', 'קבוצת חזקים'):
+            wb2 = self._schedule(rows)
+            wb2['שבוע1'].cell(3, 1, note)
+            res = run(self._darush(), wb2)
+            self.assertEqual(res.differences, [], note)
+            self.assertEqual({sx['status'] for sx in res.sessions}, {'match'}, note)
+            self.assertEqual([n for n in res.notices if n['kind'] == 'data'], [], note)
+
+    def test_the_number_is_called_out(self):
+        rows = self.A + [('T', 1203.0)] + self.B + [('T', '16:30')] + self.C
+        res = run(self._darush(), self._schedule(rows))
+        texts = ' '.join(n['text'] for n in res.notices)
+        self.assertIn('1203', texts)
+        self.assertIn('שעה', texts)
+        self.assertIn('ללא שעת שיעור', texts)       # the missing time is still something to fix
+
+    def test_gaps_inside_a_block_are_still_reported(self):
+        rows = [('S', 'דני לוי'), ('S', 'נועה שמש'), ('S', 'פלג רון'),
+                ('T', '15:00')] + self.B + [('T', '16:30')] + self.C
+        res = run(self._darush(), self._schedule(rows))
+        self.assertEqual(sorted((d['type'], d['student'], d['time']) for d in res.differences),
+                         [(be.GAP_ADD, 'פלג רון', '13:30'), (be.GAP_REMOVE, 'רון בכר', '13:30')])
+        self.assertEqual(lessons(res, time='13:30')[0]['match'], 'by_names')
+
+    def test_unplaceable_names_never_turn_into_remove(self):
+        rows = [('S', 'פלג רון'), ('S', 'סהר אלמוג'),
+                ('T', '15:00')] + self.B + [('T', '16:30')] + self.C
+        res = run(self._darush(), self._schedule(rows))
+        self.assertEqual(removes(res), [])
+        d1330 = [sx for sx in res.sessions if sx['time'] == '13:30']
+        self.assertEqual([(sx['status'], sx['reason'], sx['in_darush']) for sx in d1330],
+                         [('not_compared', 'timeless', True)])
+        self.assertIn('השעה חסרה בשיבוץ', be.session_explain(d1330[0]))
+        block = [sx for sx in res.sessions if sx['status'] == 'not_compared' and sx['in_yitzua']]
+        self.assertEqual(len(block), 1)
+        self.assertEqual(sorted(st['name'] for st in block[0]['students']), ['סהר אלמוג', 'פלג רון'])
+        self.assertTrue(res.accounting['balanced'])
+
+    def test_number_typed_as_a_time_after_a_real_time(self):
+        rows = [('T', '13:30')] + self.A + [('T', 1500)] + self.B + [('T', '16:30')] + self.C
+        res = run(self._darush(), self._schedule(rows))
+        self.assertEqual(res.differences, [])
+        self.assertEqual(sorted((sx['time'], sx['status']) for sx in res.sessions),
+                         [('13:30', 'match'), ('15:00', 'match'), ('16:30', 'match')])
+
+    def test_names_after_blank_rows_with_no_time_cell(self):
+        # QA #9, third note: the 16:30 group written after blank rows, with its time cell missing
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'גריפין-שרונה',
+             'rows': [('T', '13:30')] + self.A + [('T', '15:00')] + self.B}]}])
+        ws = wb2['שבוע1']
+        for i, (_, name) in enumerate(self.C):
+            ws.cell(18 + i, 1, name).fill = PatternFill(fill_type='solid', fgColor=GREEN)
+        res = run(self._darush(), wb2)
+        self.assertEqual(res.differences, [])
+        self.assertEqual(sorted((sx['time'], sx['status'], sx['match']) for sx in res.sessions),
+                         [('13:30', 'match', 'exact'), ('15:00', 'match', 'exact'),
+                          ('16:30', 'match', 'by_names')])
+        self.assertTrue(res.accounting['balanced'])
+        self.assertIn('16:30', ' '.join(n['text'] for n in res.notices))
+
+    def test_a_merged_class_without_a_gap_is_still_reported(self):
+        # No blank rows: the tutor really wrote both groups under 15:00 — keep both gaps
+        rows = [('T', '13:30')] + self.A + [('T', '15:00')] + self.B + self.C
+        res = run(self._darush(), self._schedule(rows))
+        self.assertEqual(sorted(d['student'] for d in res.differences if d['type'] == be.GAP_ADD),
+                         ['הדס נחום', 'עידו ברק'])
+        self.assertEqual(sorted(d['student'] for d in removes(res)), ['הדס נחום', 'עידו ברק'])
+
+
+class TestQA5SameFirstName(unittest.TestCase):
+    """#5: two tutors called נועה in דרוש תיקון must not block the report."""
+
+    def _darush(self, second_time='17:00'):
+        return make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'נועה צדוק',
+             'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'נועה שמש')]},
+            {'tutor': 'נועה קדמי', 'rows': [('T', second_time), ('S', 'טל אור'), ('S', 'גיא מור')]},
+            {'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+        ])
+
+    def _schedule(self, h1, h2, t2='17:00'):
+        return make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': h1,
+             'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'נועה שמש')]},
+            {'tutor_loc': h2, 'rows': [('T', t2), ('S', 'טל אור'), ('S', 'גיא מור'), ('S', 'פלג רון')]},
+            {'tutor_loc': 'יניב - צורן', 'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+        ]}])
+
+    def test_no_exception_and_both_tutors_are_in_the_report(self):
+        res = run(self._darush(), self._schedule('נועה צדוק - עמי אסף', 'נועה ק - זום'))
+        self.assertEqual(set(res.tutor_full_map.values()), {'נועה צדוק', 'נועה קדמי', 'יניב כהן'})
+        self.assertEqual({(sx['tutor'], sx['status']) for sx in res.sessions},
+                         {('נועה צדוק', 'match'), ('נועה קדמי', 'gaps'), ('יניב כהן', 'match')})
+        self.assertEqual([(d['tutor'], d['type'], d['student']) for d in res.differences],
+                         [('נועה קדמי', be.GAP_ADD, 'פלג רון')])
+        self.assertTrue(res.accounting['balanced'])
+        self.assertTrue(any(n['kind'] == 'same_first_name' for n in res.notices))
+
+    def test_surname_initial_with_a_dot(self):
+        res = run(self._darush(), self._schedule('נועה צ. - עמי אסף', 'נועה ק. - זום'))
+        self.assertEqual({(sx['tutor'], sx['status']) for sx in res.sessions},
+                         {('נועה צדוק', 'match'), ('נועה קדמי', 'gaps'), ('יניב כהן', 'match')})
+
+    def test_bare_first_name_is_resolved_by_the_lesson_in_darush(self):
+        res = run(self._darush(), self._schedule('נועה - עמי אסף', 'נועה - זום'))
+        self.assertEqual({(sx['tutor'], sx['status']) for sx in res.sessions},
+                         {('נועה צדוק', 'match'), ('נועה קדמי', 'gaps'), ('יניב כהן', 'match')})
+
+    def test_unresolvable_lessons_are_not_compared_and_nothing_else_is_blocked(self):
+        # both teach at 16:00 and the header says only "נועה"; the students do not tell them apart
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'נועה - זום',
+             'rows': [('T', '16:00'), ('S', 'פלג רון'), ('S', 'סהר אלמוג')]},
+            {'tutor_loc': 'יניב - צורן', 'rows': [('T', '16:00'), ('S', 'מאיה כץ')]},
+        ]}])
+        res = run(self._darush(second_time='16:00'), wb2)
+        self.assertEqual(res.differences, [])
+        got = sorted((sx['tutor'], sx['status'], sx['reason']) for sx in res.sessions)
+        self.assertEqual(got, [('יניב כהן', 'match', None),
+                               ('נועה', 'not_compared', 'ambiguous'),
+                               ('נועה צדוק', 'not_compared', 'ambiguous'),
+                               ('נועה קדמי', 'not_compared', 'ambiguous')])
+        self.assertTrue(res.accounting['balanced'])
+        text = ' '.join(n['text'] for n in res.notices if n['kind'] == 'same_first_name')
+        self.assertIn('נועה צדוק', text)
+        self.assertIn('נועה קדמי', text)
+        self.assertIn('שם משפחה', text)
+
+    def test_excel_report_has_a_row_for_each_of_them(self):
+        res = run(self._darush(), self._schedule('נועה צדוק - עמי אסף', 'נועה ק - זום'))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'r.xlsx')
+            import contextlib, io
+            with contextlib.redirect_stdout(io.StringIO()):
+                be.build_report(res.differences, res.tutor_full_map, res.date_range_str, path,
+                                res.empty_sessions, res.missing_darush_sessions, res.notices)
+            ws = load_workbook(path)['אנגלית']
+            names = [ws.cell(r, 7).value for r in range(4, ws.max_row + 1) if ws.cell(r, 7).value]
+        self.assertEqual(sorted(names), ['נועה צדוק', 'נועה קדמי'])
+
+
+class TestQA6JunkCells(unittest.TestCase):
+    """#6: a stray character in a student cell is not a student to add."""
+
+    def _run(self, junk):
+        wb1 = make_darush_wb([{'date': '10.05.2026', 'tutor': 'יניב כהן',
+                               'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'גל')]}])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'גל'), ('S', junk)]}]}])
+        return run(wb1, wb2)
+
+    def test_single_characters_and_symbols_are_ignored_with_a_notice(self):
+        for junk in ('a', 'x', 'ab', '.', '--', 'א'):
+            res = self._run(junk)
+            self.assertEqual(res.differences, [], junk)
+            self.assertEqual([sx['status'] for sx in res.sessions], ['match'], junk)
+            note = [n for n in res.notices if 'תוכן לא מזוהה' in n['text']]
+            self.assertEqual(len(note), 1, junk)
+            self.assertIn('A7', note[0]['text'])
+            self.assertIn(f"'{junk}'", note[0]['text'])
+
+    def test_short_real_names_are_kept(self):
+        # two-letter Hebrew names are real (גל, טל, שי, חן) — and so is a Latin-script name
+        for name in ('טל', 'שי', 'Emma', 'לי אור'):
+            res = self._run(name)
+            self.assertEqual([(d['type'], d['student']) for d in res.differences],
+                             [(be.GAP_ADD, name)], name)
+            self.assertEqual([n for n in res.notices if 'תוכן לא מזוהה' in n['text']], [], name)
+
+    def test_junk_in_darush_is_not_a_student_to_remove(self):
+        wb1 = make_darush_wb([{'date': '10.05.2026', 'tutor': 'יניב כהן',
+                               'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'a')]}])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי')]}]}])
+        res = run(wb1, wb2)
+        self.assertEqual(res.differences, [])
+        self.assertEqual(len([n for n in res.notices if 'תוכן לא מזוהה' in n['text']]), 1)
+
+
+class TestQA15ExcelBranchLegend(unittest.TestCase):
+    """#15: the list of branches in column B sat beside the data rows, so every row
+    looked as if it belonged to whichever branch happened to be on its line."""
+
+    def _sheet(self):
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+            {'tutor': 'אביבית לוי', 'rows': [('T', '15:00'), ('S', 'טל אור')]},
+            {'tutor': 'ינון שדה', 'rows': [('T', '17:00'), ('S', 'גיא מור')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', 'נועה שמש')]},
+            {'tutor_loc': 'אביבית - צור יצחק', 'rows': [('T', '15:00'), ('S', 'טל אור'), ('S', 'רון בכר')]},
+            {'tutor_loc': 'ינון - זום', 'rows': [('T', '17:00'), ('S', 'גיא מור'), ('S', 'עומר חן')]},
+        ]}])
+        res = be.compare(wb1, wb2)
+        fd, path = tempfile.mkstemp(suffix='.xlsx'); os.close(fd)
+        self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
+        be.build_report(res.differences, res.tutor_full_map, res.date_range_str, path,
+                        res.empty_sessions, res.missing_darush_sessions, res.notices)
+        from openpyxl import load_workbook
+        return load_workbook(path)['מתמטיקה']
+
+    def test_no_branch_name_beside_a_data_row(self):
+        ws = self._sheet()
+        data = [r for r in range(4, ws.max_row + 1) if ws.cell(r, 7).value or ws.cell(r, 6).value]
+        self.assertGreaterEqual(len(data), 3)
+        for r in data:
+            self.assertIsNone(ws.cell(r, 2).value,
+                              f"row {r}: column B says '{ws.cell(r, 2).value}' beside the row of "
+                              f"'{ws.cell(r, 7).value}' at '{ws.cell(r, 4).value}'")
+
+    def test_the_colours_are_still_explained_under_the_table_as_a_legend(self):
+        ws = self._sheet()
+        last_data = max(r for r in range(4, ws.max_row + 1) if ws.cell(r, 6).value)
+        titles = [r for r in range(1, ws.max_row + 1) if 'מקרא' in str(ws.cell(r, 4).value or '')]
+        self.assertEqual(len(titles), 1)
+        self.assertGreater(titles[0], last_data)
+        legend = [ws.cell(r, 4).value for r in range(titles[0] + 1, ws.max_row + 1) if ws.cell(r, 4).value]
+        self.assertEqual(legend, list(be.BRANCHES_ORDER))
+        # each legend cell carries the colour the data rows of that branch are filled with
+        row_of = {ws.cell(r, 4).value: r for r in range(titles[0] + 1, ws.max_row + 1)}
+        data_fill = {ws.cell(r, 4).value: ws.cell(r, 4).fill.fgColor.rgb for r in range(4, last_data + 1)}
+        for branch in ('צורן', 'צור יצחק', 'זום'):
+            self.assertEqual(ws.cell(row_of[branch], 4).fill.fgColor.rgb, data_fill[branch], branch)
+
+
+class TestQAStudentNamedLikeABranch(unittest.TestCase):
+    """A student whose first name is a branch word (אסף, מתן, יצחק, עמי, עוז) used to be
+    invisible in both files — so no gap of theirs could ever reach the report."""
+
+    def _wbs(self, d_names, y_names):
+        wb1 = make_darush_wb([{'date': '10.05.2026', 'tutor': 'יניב כהן',
+                               'rows': [('T', '16:00')] + [('S', n) for n in d_names]}])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00')] + [('S', n) for n in y_names]}]}])
+        return wb1, wb2
+
+    def test_in_the_schedule_only_is_a_student_to_add(self):
+        for name in ('אסף כהן', 'מתן לוי', 'יצחק אור ט', 'עמי דור', 'עוז שחר'):
+            res = run(*self._wbs(['דני לוי'], ['דני לוי', name]))
+            self.assertEqual([(d['type'], d['student']) for d in res.differences],
+                             [(be.GAP_ADD, be.clean_student_name(name))], name)
+            self.assertTrue(be.clean_student_name(name).startswith(name.split()[0]))
+
+    def test_in_darush_only_is_a_student_to_remove(self):
+        res = run(*self._wbs(['דני לוי', 'אסף כהן'], ['דני לוי']))
+        self.assertEqual([(d['type'], d['student']) for d in res.differences],
+                         [(be.GAP_REMOVE, 'אסף כהן')])
+
+    def test_in_both_files_is_a_match(self):
+        res = run(*self._wbs(['דני לוי', 'מתן לוי'], ['דני לוי', 'מתן לוי ט']))
+        self.assertEqual(res.differences, [])
+        self.assertEqual([sx['status'] for sx in res.sessions], ['match'])
+
+    def test_a_lesson_of_such_students_only_is_a_lesson(self):
+        # before: the lesson had no readable student at all, and vanished with them
+        res = run(*self._wbs([], ['אסף כהן', 'מתן לוי']))
+        self.assertEqual([(sx['status'], sx['time']) for sx in res.sessions], [('only_yitzua', '16:00')])
+
+    def test_a_branch_note_in_a_student_row_is_still_not_a_student(self):
+        res = run(*self._wbs(['דני לוי'], ['דני לוי', 'מתן', 'עמי אסף', 'אסף זום']))
+        self.assertEqual(res.differences, [])
+
+
+class TestMarkedCellsAreNeverDroppedSilently(unittest.TestCase):
+    """Found by re-running the independent check on the real files: a cell the tutor
+    coloured as "came" / "did not come" is a student by the tutor's own marking. Two
+    ways of writing it made the student vanish without a word — and then the report
+    told the office to REMOVE a lesson that took place."""
+
+    LONG = 'מאיה גפן - לא הגיעה לשיעור כי המשפחה עוד לא חידשה את המנוי לחודש הבא'
+
+    def _run(self, schedule_rows, darush_names):
+        wb1 = make_darush_wb([{'date': '10.05.2026', 'tutor': 'יניב כהן',
+                               'rows': [('T', '16:00')] + [('S', n) for n in darush_names]}])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00')] + schedule_rows}]}])
+        return run(wb1, wb2)
+
+    def _unread(self, res):
+        return [n for n in res.notices if 'תוכן לא מזוהה' in n['text']]
+
+    def test_zoom_written_before_the_name(self):
+        self.assertTrue(len(self.LONG) > 50)
+        res = self._run([('S', 'דני לוי'), ('S', 'זום נועם שדה- השלמה')], ['דני לוי', 'נועם שדה'])
+        self.assertEqual(res.differences, [])
+        self.assertEqual([sx['status'] for sx in res.sessions], ['match'])
+        # …and when the system does not have that student, it is a student to add
+        res = self._run([('S', 'דני לוי'), ('S', 'זום נועם שדה- השלמה')], ['דני לוי'])
+        self.assertEqual([(d['type'], d['student']) for d in res.differences], [(be.GAP_ADD, 'נועם שדה')])
+
+    def test_the_word_alone_is_still_a_note(self):
+        res = self._run([('S', 'דני לוי'), ('S', 'זום', None)], ['דני לוי'])
+        self.assertEqual(res.differences, [])
+        self.assertEqual(self._unread(res), [])
+
+    def test_a_marked_cell_with_a_long_note_is_still_a_student(self):
+        res = self._run([('S', 'דני לוי'), ('S', self.LONG, RED)], ['דני לוי'])
+        self.assertEqual([(d['type'], d['student'], d['attendance']) for d in res.differences],
+                         [(be.GAP_ADD, 'מאיה גפן', 'לא הגיע')])
+        res = self._run([('S', 'דני לוי'), ('S', self.LONG, GREEN)], ['דני לוי', 'מאיה גפן'])
+        self.assertEqual(res.differences, [])
+        # the note may also come in brackets or on a second line
+        for cell in ('מאיה גפן (ט) רשומה בשעה אחרת כי המערכת לא נותנת לי להזיז אותה לכאן',
+                     'מאיה גפן-יב\nלא רשומה כי המערכת לא מאפשרת לי להוסיף אותה כרגע בכלל'):
+            self.assertTrue(len(cell) > 50)
+            res = self._run([('S', 'דני לוי'), ('S', cell)], ['דני לוי'])
+            self.assertEqual([(d['type'], d['student']) for d in res.differences],
+                             [(be.GAP_ADD, 'מאיה גפן')], cell)
+
+    def test_a_long_note_with_no_mark_stays_a_note(self):
+        res = self._run([('S', 'דני לוי'), ('S', self.LONG, None)], ['דני לוי'])
+        self.assertEqual(res.differences, [])
+        self.assertEqual(self._unread(res), [])
+
+    def test_a_marked_cell_that_gives_no_name_is_reported_not_dropped(self):
+        for cell in ('תל מונד', 'יצחק',
+                     'עד סוף החודש לא מגיעים לשיעורים בגלל טיול שנתי ומחנה קיץ של התנועה'):
+            res = self._run([('S', 'דני לוי'), ('S', cell, GREEN)], ['דני לוי'])
+            self.assertEqual(res.differences, [], cell)
+            note = self._unread(res)
+            self.assertEqual(len(note), 1, cell)
+            self.assertIn('A6', note[0]['text'])
+            self.assertIn('מסומן', note[0]['text'])
+
+    def test_a_struck_marked_cell_is_still_skipped(self):
+        wb1 = make_darush_wb([{'date': '10.05.2026', 'tutor': 'יניב כהן',
+                               'rows': [('T', '16:00'), ('S', 'דני לוי')]}])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי'), ('S', self.LONG, RED)]}]}])
+        from openpyxl.styles import Font
+        wb2['שבוע1'].cell(6, 1).font = Font(strike=True)
+        res = run(wb1, wb2)
+        self.assertEqual(res.differences, [])
+        self.assertEqual(self._unread(res), [])
+
+
+class TestQA9MovedAndDoubled(unittest.TestCase):
+    """#9: the "moved to another lesson" hint, and a student scheduled twice."""
+
+    def test_a_similar_name_at_another_tutor_does_not_hide_the_move(self):
+        # The real case: מאיה moved 14:30 → 16:00 at one tutor, while another tutor that
+        # day had a DIFFERENT מאיה removed. The fuzzy name match saw two candidates and
+        # gave up; an exact name must win over a similar one.
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'יניב כהן',
+             'rows': [('T', '14:30'), ('S', 'מאיה גפן'), ('S', 'דני לוי'),
+                      ('T', '16:00'), ('S', 'טל אור')]},
+            {'tutor': 'סיגל אור', 'rows': [('T', '10:30'), ('S', 'מאיה גפני'), ('S', 'גיא מור')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '14:30'), ('S', 'דני לוי'), ('T', '16:00'), ('S', 'טל אור'), ('S', 'מאיה גפן')]},
+            {'tutor_loc': 'סיגל - זום', 'rows': [('T', '10:30'), ('S', 'גיא מור')]},
+        ]}])
+        self.assertTrue(be.names_match('מאיה גפן', 'מאיה גפני'))      # the trap is real
+        res = run(wb1, wb2)
+        by = {(d['type'], d['student'], d['time']): d for d in res.differences}
+        self.assertEqual(by[(be.GAP_REMOVE, 'מאיה גפן', '14:30')]['moved_to'],
+                         {'tutor': 'יניב כהן', 'time': '16:00'})
+        self.assertEqual(by[(be.GAP_ADD, 'מאיה גפן', '16:00')]['moved_from'],
+                         {'tutor': 'יניב כהן', 'time': '14:30'})
+        self.assertNotIn('moved_to', by[(be.GAP_REMOVE, 'מאיה גפני', '10:30')])
+
+    def test_two_equally_good_candidates_are_still_left_alone(self):
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'יניב כהן',
+             'rows': [('T', '14:30'), ('S', 'מאיה גפן'), ('T', '16:00'), ('S', 'טל אור'),
+                      ('T', '18:00'), ('S', 'גיא מור')]}])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '14:30'), ('S', 'דני לוי'), ('T', '16:00'), ('S', 'טל אור'), ('S', 'מאיה גפן'),
+                      ('T', '18:00'), ('S', 'גיא מור'), ('S', 'מאיה גפן')]}]}])
+        res = run(wb1, wb2)
+        self.assertTrue(all('moved_to' not in d and 'moved_from' not in d for d in res.differences))
+
+    def test_student_scheduled_twice_the_same_day_gets_a_notice(self):
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'יניב כהן',
+             'rows': [('T', '16:00'), ('S', 'טל אור'), ('T', '17:30'), ('S', 'גיא מור')]}])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'טל אור'), ('S', 'טליה דור'),
+                      ('T', '17:30'), ('S', 'גיא מור'), ('S', 'טליה דור')]}]}])
+        res = run(wb1, wb2)
+        self.assertEqual(sorted((d['type'], d['student'], d['time']) for d in res.differences),
+                         [(be.GAP_ADD, 'טליה דור', '16:00'), (be.GAP_ADD, 'טליה דור', '17:30')])
+        note = [n for n in res.notices if 'פעמיים' in n['text']]
+        self.assertEqual(len(note), 1)
+        self.assertIn('טליה דור', note[0]['text'])
+        self.assertIn('16:00', note[0]['text'])
+        self.assertIn('17:30', note[0]['text'])
+        self.assertEqual(note[0]['tutor'], 'יניב כהן')
+
+    def test_a_student_who_is_registered_twice_in_both_files_is_not_news(self):
+        wb1 = make_darush_wb([
+            {'date': '10.05.2026', 'tutor': 'יניב כהן',
+             'rows': [('T', '16:00'), ('S', 'טליה דור'), ('T', '17:30'), ('S', 'טליה דור')]}])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום ראשון 10.05.2026', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'טליה דור'), ('T', '17:30'), ('S', 'טליה דור')]}]}])
+        res = run(wb1, wb2)
+        self.assertEqual([n for n in res.notices if 'פעמיים' in n['text']], [])
+
+
+class TestQA10Year(unittest.TestCase):
+    """#10: the year of a schedule header ("יום א 28.12") must not come from the clock."""
+
+    def test_a_period_that_crosses_new_year(self):
+        wb1 = make_darush_wb([
+            {'date': '28.12.2025', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+            {'date': '30.12.2025', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+            {'date': '01.01.2026', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+            {'date': '04.01.2026', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': '28.12-2.1', 'columns': [
+            {'day_header': 'יום א 28.12', 'tutor_loc': 'יניב - צורן', 'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+            {'day_header': 'יום ג 30.12', 'tutor_loc': 'יניב - צורן', 'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+            {'day_header': 'יום ה 01.01', 'tutor_loc': 'יניב - צורן', 'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+            {'day_header': 'יום א 04.01', 'tutor_loc': 'יניב - צורן', 'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+        ]}])
+        res = run(wb1, wb2)
+        self.assertEqual([(sx['date'], sx['status']) for sx in sorted(res.sessions, key=lambda s: s['date'])],
+                         [(datetime(2025, 12, 28), 'match'), (datetime(2025, 12, 30), 'match'),
+                          (datetime(2026, 1, 1), 'match'), (datetime(2026, 1, 4), 'match')])
+
+    def test_the_year_never_comes_from_the_clock_when_the_files_have_one(self):
+        # files from another year than "today", whenever today is
+        for year in (2019, 2031):
+            wb1 = make_darush_wb([{'date': f'10.05.{year}', 'tutor': 'יניב כהן',
+                                   'rows': [('T', '16:00'), ('S', 'דני לוי')]}])
+            wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+                {'day_header': 'יום א 10.05', 'tutor_loc': 'יניב - צורן',
+                 'rows': [('T', '16:00'), ('S', 'דני לוי')]}]}])
+            res = run(wb1, wb2)
+            self.assertEqual([(sx['date'], sx['status']) for sx in res.sessions],
+                             [(datetime(year, 5, 10), 'match')])
+
+    def test_dates_without_a_year_take_it_from_the_file_name_range(self):
+        wb1 = make_darush_wb([{'date': '10.05', 'tutor': 'יניב כהן',
+                               'rows': [('T', '16:00'), ('S', 'דני לוי')]}])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום א 10.05', 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי')]}]}])
+        window = be.date_range_from_filename('תוכנית-כיתה-2019-05-01-to-2019-05-31.xlsx')
+        res = run(wb1, wb2, window)
+        self.assertEqual([(sx['date'], sx['status']) for sx in res.sessions],
+                         [(datetime(2019, 5, 10), 'match')])
+
+    def test_workbook_without_any_year_reports_none(self):
+        wb = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': 'יום א 10.05', 'tutor_loc': 'יניב - צורן', 'rows': []}]}])
+        self.assertIsNone(be.infer_year_from_workbook(wb))
+
+
+class TestQA11DayHeaders(unittest.TestCase):
+    """#11: day headers written with a slash, a geresh, a two-digit year or as a real date."""
+
+    def _status(self, header):
+        wb1 = make_darush_wb([{'date': '25.02.2026', 'tutor': 'יניב כהן',
+                               'rows': [('T', '16:00'), ('S', 'דני לוי')]}])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': header, 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי')]}]}])
+        res = run(wb1, wb2)
+        self.assertEqual([n for n in res.notices if n['kind'] == 'data'], [], header)
+        return [(sx['date'], sx['status']) for sx in res.sessions]
+
+    def test_every_way_the_real_files_write_a_day(self):
+        for header in ("יום ד' 25/02", "יום ד' 25/2", 'יום ד׳ 25.02', "יום ד' 25/02/26", "יום ד'  25/02/2026",
+                       'יום רביעי 25.2.26', datetime(2026, 2, 25), 'יום ד 25.02 - בוטלו הלימודים בבתי הספר'):
+            self.assertEqual(self._status(header), [(datetime(2026, 2, 25), 'match')], header)
+
+    def test_a_real_date_header_between_text_headers_keeps_its_own_columns(self):
+        # the columns under a date-typed header used to be filed under the PREVIOUS day
+        wb1 = make_darush_wb([
+            {'date': '24.02.2026', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+            {'date': '25.02.2026', 'tutor': 'יניב כהן', 'rows': [('T', '16:00'), ('S', 'טל אור')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': "יום ג' 24/02/2026", 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי')]},
+            {'day_header': datetime(2026, 2, 25), 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'טל אור')]},
+        ]}])
+        res = run(wb1, wb2)
+        self.assertEqual(res.differences, [])
+        self.assertEqual(sorted((sx['date'].day, sx['status']) for sx in res.sessions),
+                         [(24, 'match'), (25, 'match')])
+
+    def test_impossible_dates_are_reported_not_crashed_on(self):
+        self.assertIsNone(be.parse_date('יום א 45.99'))
+        self.assertIsNone(be.parse_date('יום א 31.02.2026'))
+        self.assertIsNone(be.parse_date('יום ראשון'))

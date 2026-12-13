@@ -1,5 +1,8 @@
 # Builds the browser version of the tool as a double-click macOS app, on real Macs, and checks that
 # the packaged app starts and produces a report. The zips are attached to the run ("Artifacts").
+# On main, the two zips are also published as a GitHub Release named after the version the app
+# shows in its rail — so the app that is handed to people is the current build, not an old zip
+# lying in someone's dist/ folder (run artifacts expire after 90 days; releases do not).
 name: Mac app
 
 on:
@@ -33,6 +36,10 @@ jobs:
           python3 -m pip install --quiet "openpyxl>=3.1.0,<4.0"
           python3 -m unittest test_build_excel.py test_web_api.py
 
+      # after the tests: they check that the repository copy of the page says "dev"
+      - name: Stamp the version
+        run: python3 web/stamp_version.py "$(git log -1 --format=%cd --date=format:%Y.%m.%d)-$(git rev-parse --short HEAD)"
+
       - name: Build the app
         run: bash build_web_app.sh
 
@@ -48,3 +55,24 @@ jobs:
           name: tutor-diff-mac-${{ matrix.arch }}
           path: tutor-diff-mac-${{ matrix.arch }}.zip
           if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write        # to create the release
+      actions: read          # to fetch the two zips this run built
+    steps:
+      - uses: actions/checkout@v5
+      - name: Publish the two zips as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(git log -1 --format=%cd --date=format:%Y.%m.%d)-$(git rev-parse --short HEAD)"
+          gh run download "${{ github.run_id }}" --dir zips
+          ls -R zips
+          gh release create "v$VERSION" zips/*/*.zip \
+            --target "${{ github.sha }}" \
+            --title "גרסה $VERSION" \
+            --notes "אפליקציית המק של דוח פערים מתרגלים, גרסה $VERSION (מספר הגרסה מופיע בתחתית סרגל הצד באפליקציה). apple-silicon: מק עם שבב M1 ומעלה. intel: מק עם מעבד אינטל."

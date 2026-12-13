@@ -35,6 +35,7 @@ from PyQt6.QtGui import (
 from openpyxl import load_workbook
 from build_excel import (
     compare, build_report, fix_xlsx, warning_text, warning_kind, date_range_from_filename,
+    input_problem,
     BRANCH_COLORS, BRANCHES_ORDER, MATH_TUTORS, ENG_TUTORS,
     GAP_ADD, GAP_REMOVE, GAP_MARK_RED, GAP_MARK_GREEN, GAP_UNMARKED, GAP_NOT_IN_SYS,
 )
@@ -1147,6 +1148,13 @@ class Worker(QThread):
             if self._check_cancel(): return
 
             # ── בדיקות מבנה בסיסיות ────────────────────────────────────
+            # The wrong kind of file in one of the two places (an old gap report, two
+            # schedule files, …) — the same check, with the same wording, as the
+            # browser version. It comes first so the message names the real mistake.
+            problem = input_problem(wb1, wb2)
+            if problem:
+                self.error.emit(problem)
+                return
             ws1 = wb1.active
             if ws1 is None or ws1.max_row < 3:
                 self.error.emit('קובץ "דרוש תיקון" נראה ריק.\nוודא שבחרת את הקובץ הנכון.')
@@ -1187,6 +1195,12 @@ class Worker(QThread):
             window = ((self.date_start, self.date_end) if self.use_filter
                       else date_range_from_filename(os.path.basename(self.darush)))
             result = compare(wb1, wb2, window)
+            # Nothing was read from one of the files → there is nothing to report, and
+            # "no gaps" would be the most dangerous answer this tool can give.
+            problem = input_problem(wb1, wb2, result)
+            if problem:
+                self.error.emit(problem)
+                return
             diffs, tfm, drange, empty_sessions, missing_darush = result.as_tuple()
             notices = result.notices
             if self._check_cancel(): return

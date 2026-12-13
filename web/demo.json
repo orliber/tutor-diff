@@ -66,7 +66,13 @@
     }
    ],
    "gap_count": 3,
-   "text": "להוסיף את: חנן ביטון ⬜יש לסמן | להסיר את: עידו ברק | יש לסמן באדום: 🔴 הדס נחום"
+   "text": "להוסיף את: חנן ביטון ⬜יש לסמן | להסיר את: עידו ברק | יש לסמן באדום: 🔴 הדס נחום",
+   "explain": "",
+   "in_yitzua": true,
+   "in_darush": true,
+   "shared_with": null,
+   "header": "אביבית - ירקון",
+   "hidden": false
   },
   {
    "id": "2026-05-03|יניב|16:00",
@@ -118,7 +124,13 @@
     }
    ],
    "gap_count": 3,
-   "text": "לא סומנה נוכחות: ⬜ דני לוי, ⬜ נועה שמש, ⬜ רון בכר"
+   "text": "לא סומנה נוכחות: ⬜ דני לוי, ⬜ נועה שמש, ⬜ רון בכר",
+   "explain": "",
+   "in_yitzua": true,
+   "in_darush": true,
+   "shared_with": null,
+   "header": "יניב - צורן",
+   "hidden": false
   },
   {
    "id": "2026-05-03|שירי|16:00",
@@ -170,7 +182,13 @@
     }
    ],
    "gap_count": 0,
-   "text": ""
+   "text": "",
+   "explain": "",
+   "in_yitzua": true,
+   "in_darush": true,
+   "shared_with": null,
+   "header": "שירי - זום",
+   "hidden": false
   },
   {
    "id": "2026-05-03|ינון|17:00",
@@ -222,7 +240,13 @@
     }
    ],
    "gap_count": 0,
-   "text": "שיעור חסר בדרוש תיקון — שיעור של 17:00 קיים בייצוא שיטס בלבד | תלמידים: סהר אלמוג 🟢, קורל טנא ⬜יש לסמן, נדב שי 🟢"
+   "text": "שיעור חסר בדרוש תיקון — שיעור של 17:00 קיים בייצוא שיטס בלבד | תלמידים: סהר אלמוג 🟢, קורל טנא ⬜יש לסמן, נדב שי 🟢",
+   "explain": "השיעור מופיע בשיבוץ ואינו קיים בדרוש תיקון. יש לפתוח אותו במערכת עם התלמידים האלה.",
+   "in_yitzua": true,
+   "in_darush": false,
+   "shared_with": null,
+   "header": "ינון - גאולים",
+   "hidden": false
   },
   {
    "id": "2026-05-03|יניב|17:30",
@@ -274,7 +298,13 @@
     }
    ],
    "gap_count": 0,
-   "text": ""
+   "text": "",
+   "explain": "",
+   "in_yitzua": true,
+   "in_darush": true,
+   "shared_with": null,
+   "header": "יניב - צורן",
+   "hidden": false
   },
   {
    "id": "2026-05-03|נגה|18:00",
@@ -315,7 +345,13 @@
     }
    ],
    "gap_count": 0,
-   "text": ""
+   "text": "",
+   "explain": "",
+   "in_yitzua": true,
+   "in_darush": true,
+   "shared_with": null,
+   "header": "נגה - זום",
+   "hidden": false
   },
   {
    "id": "2026-05-04|סיגל|15:00",
@@ -327,7 +363,7 @@
    "time": "15:00",
    "darush_time": null,
    "subject": "אנגלית",
-   "location": null,
+   "location": "תל מונד",
    "status": "not_compared",
    "match": null,
    "reason": "empty",
@@ -356,7 +392,13 @@
     }
    ],
    "gap_count": 0,
-   "text": "ייצוא שיטס ריק — יש 2 שיעורים בדרוש תיקון. יש למלא בייצוא."
+   "text": "העמודה של המתרגל בשיבוץ ריקה ביום הזה, אף שהשיבוץ כבר מולא עד 06.05. יש לבדוק עם המתרגל: אם השיעור התקיים, למלא אותו בשיבוץ; אם לא, להסיר אותו מהמערכת.",
+   "explain": "העמודה של המתרגל בשיבוץ ריקה ביום הזה, אף שהשיבוץ כבר מולא עד 06.05. יש לבדוק עם המתרגל: אם השיעור התקיים, למלא אותו בשיבוץ; אם לא, להסיר אותו מהמערכת.",
+   "in_yitzua": false,
+   "in_darush": true,
+   "shared_with": null,
+   "header": "סיגל - תל מונד",
+   "hidden": false
   },
   {
    "id": "2026-05-04|יניב|16:00",
@@ -412,7 +454,13 @@
     }
    ],
    "gap_count": 1,
-   "text": "להוסיף את: רוני בר 🟢 (עבר/ה מהשיעור של 18:00)"
+   "text": "להוסיף את: רוני בר 🟢 (עבר/ה מהשיעור של 18:00)",
+   "explain": "",
+   "in_yitzua": true,
+   "in_darush": true,
+   "shared_with": null,
+   "header": "יניב - צורן",
+   "hidden": false
   },
   {
    "id": "2026-05-04|סיגל|16:30",
@@ -424,7 +472,7 @@
    "time": "16:30",
    "darush_time": null,
    "subject": "אנגלית",
-   "location": null,
+   "location": "תל מונד",
    "status": "not_compared",
    "match": null,
    "reason": "empty",
@@ -442,7 +490,13 @@
     }
    ],
    "gap_count": 0,
-   "text": "ייצוא שיטס ריק — יש 2 שיעורים בדרוש תיקון. יש למלא בייצוא."
+   "text": "העמודה של המתרגל בשיבוץ ריקה ביום הזה, אף שהשיבוץ כבר מולא עד 06.05. יש לבדוק עם המתרגל: אם השיעור התקיים, למלא אותו בשיבוץ; אם לא, להסיר אותו מהמערכת.",
+   "explain": "העמודה של המתרגל בשיבוץ ריקה ביום הזה, אף שהשיבוץ כבר מולא עד 06.05. יש לבדוק עם המתרגל: אם השיעור התקיים, למלא אותו בשיבוץ; אם לא, להסיר אותו מהמערכת.",
+   "in_yitzua": false,
+   "in_darush": true,
+   "shared_with": null,
+   "header": "סיגל - תל מונד",
+   "hidden": false
   },
   {
    "id": "2026-05-04|גל|17:20",
@@ -505,7 +559,13 @@
     }
    ],
    "gap_count": 1,
-   "text": "להוסיף את: פלג רון 🟢"
+   "text": "להוסיף את: פלג רון 🟢",
+   "explain": "",
+   "in_yitzua": true,
+   "in_darush": true,
+   "shared_with": null,
+   "header": "גל - אלתרמן",
+   "hidden": false
   },
   {
    "id": "2026-05-04|יניב|18:00",
@@ -550,7 +610,13 @@
     }
    ],
    "gap_count": 1,
-   "text": "להסיר את: רוני בר (עבר/ה לשיעור של 16:00)"
+   "text": "להסיר את: רוני בר (עבר/ה לשיעור של 16:00)",
+   "explain": "",
+   "in_yitzua": true,
+   "in_darush": true,
+   "shared_with": null,
+   "header": "יניב - צורן",
+   "hidden": false
   },
   {
    "id": "2026-05-04|שיר|19:00",
@@ -591,7 +657,13 @@
     }
    ],
    "gap_count": 0,
-   "text": "שיעור חסר בדרוש תיקון — שיעור של 19:00 קיים בייצוא שיטס בלבד | תלמידים: צליל ורדי 🟢, עלמה בן 🟢"
+   "text": "שיעור חסר בדרוש תיקון — שיעור של 19:00 קיים בייצוא שיטס בלבד | תלמידים: צליל ורדי 🟢, עלמה בן 🟢",
+   "explain": "השיעור מופיע בשיבוץ ואינו קיים בדרוש תיקון. יש לפתוח אותו במערכת עם התלמידים האלה.",
+   "in_yitzua": true,
+   "in_darush": false,
+   "shared_with": null,
+   "header": "שיר - זום",
+   "hidden": false
   },
   {
    "id": "2026-05-05|אדיר|14:00",
@@ -643,7 +715,15 @@
     }
    ],
    "gap_count": 0,
-   "text": ""
+   "text": "",
+   "explain": "",
+   "in_yitzua": true,
+   "in_darush": true,
+   "shared_with": [
+    "אלעד"
+   ],
+   "header": "אדיר ואלעד - כפר יונה",
+   "hidden": false
   },
   {
    "id": "2026-05-05|ינון|15:30",
@@ -684,7 +764,13 @@
     }
    ],
    "gap_count": 0,
-   "text": ""
+   "text": "",
+   "explain": "",
+   "in_yitzua": true,
+   "in_darush": true,
+   "shared_with": null,
+   "header": "ינון - גאולים",
+   "hidden": false
   },
   {
    "id": "2026-05-05|ניצן|16:00",
@@ -725,7 +811,13 @@
     }
    ],
    "gap_count": 1,
-   "text": "להסיר את: אופיר דן"
+   "text": "להסיר את: אופיר דן",
+   "explain": "",
+   "in_yitzua": true,
+   "in_darush": true,
+   "shared_with": null,
+   "header": "ניצן - רופין",
+   "hidden": false
   },
   {
    "id": "2026-05-06|אביבית|15:00",
@@ -739,7 +831,7 @@
    "subject": "מתמטיקה",
    "location": "ירקון",
    "status": "match",
-   "match": "exact",
+   "match": "by_names",
    "reason": null,
    "students": [
     {
@@ -777,7 +869,60 @@
     }
    ],
    "gap_count": 0,
-   "text": ""
+   "text": "",
+   "explain": "",
+   "in_yitzua": true,
+   "in_darush": true,
+   "shared_with": null,
+   "header": "אביבית - ירקון",
+   "hidden": false
+  },
+  {
+   "id": "2026-05-06|סיגל|15:00",
+   "date": "2026-05-06",
+   "day": "06.05",
+   "weekday": "רביעי",
+   "canon": "סיגל",
+   "tutor": "סיגל אור",
+   "time": "15:00",
+   "darush_time": null,
+   "subject": "אנגלית",
+   "location": "תל מונד",
+   "status": "only_darush",
+   "match": null,
+   "reason": "cancelled",
+   "students": [
+    {
+     "name": "תמר אזולאי",
+     "darush_name": "תמר אזולאי",
+     "in_yitzua": false,
+     "in_darush": true,
+     "attendance": null,
+     "darush_attendance": "לא סומן",
+     "name_match": null,
+     "gap": "להסיר",
+     "move": null
+    },
+    {
+     "name": "אביב נוי",
+     "darush_name": "אביב נוי",
+     "in_yitzua": false,
+     "in_darush": true,
+     "attendance": null,
+     "darush_attendance": "לא סומן",
+     "name_match": null,
+     "gap": "להסיר",
+     "move": null
+    }
+   ],
+   "gap_count": 2,
+   "text": "להסיר את: תמר אזולאי, אביב נוי",
+   "explain": "לפי כותרת העמודה בשיבוץ (\"סיגל - תל מונד חולה התבטל\") השיעור בוטל, אבל הוא עדיין רשום בדרוש תיקון. יש להסיר אותו מהמערכת.",
+   "in_yitzua": false,
+   "in_darush": true,
+   "shared_with": null,
+   "header": "סיגל - תל מונד חולה התבטל",
+   "hidden": false
   },
   {
    "id": "2026-05-06|רותם|16:00",
@@ -818,7 +963,13 @@
     }
    ],
    "gap_count": 0,
-   "text": "שיעור חסר בדרוש תיקון — שיעור של 16:00 קיים בייצוא שיטס בלבד | תלמידים: יהלי פרי 🟢, אגם דור 🟢"
+   "text": "שיעור חסר בדרוש תיקון — שיעור של 16:00 קיים בייצוא שיטס בלבד | תלמידים: יהלי פרי 🟢, אגם דור 🟢",
+   "explain": "השיעור מופיע בשיבוץ ואינו קיים בדרוש תיקון. יש לפתוח אותו במערכת עם התלמידים האלה.",
+   "in_yitzua": true,
+   "in_darush": false,
+   "shared_with": null,
+   "header": "רותם - חגור",
+   "hidden": false
   },
   {
    "id": "2026-05-06|שיר|17:00",
@@ -859,7 +1010,13 @@
     }
    ],
    "gap_count": 1,
-   "text": "לא סומנה נוכחות: ⬜ פזית שושן"
+   "text": "לא סומנה נוכחות: ⬜ פזית שושן",
+   "explain": "",
+   "in_yitzua": true,
+   "in_darush": true,
+   "shared_with": null,
+   "header": "שיר - זום",
+   "hidden": false
   },
   {
    "id": "2026-05-07|אדיר|14:00",
@@ -874,7 +1031,7 @@
    "location": null,
    "status": "not_compared",
    "match": null,
-   "reason": "no_sheet",
+   "reason": "after_schedule",
    "students": [
     {
      "name": "שקד מלכה",
@@ -900,7 +1057,13 @@
     }
    ],
    "gap_count": 0,
-   "text": "אין עמודה בייצוא שיטס לתאריך זה — 1 שיעור בדרוש תיקון (שעות: 14:00) לא הושוו. יש לבדוק."
+   "text": "השיבוץ מולא עד 06.05, והשיעור הזה אחרי התאריך הזה. עדיין אין מול מה להשוות.",
+   "explain": "השיבוץ מולא עד 06.05, והשיעור הזה אחרי התאריך הזה. עדיין אין מול מה להשוות.",
+   "in_yitzua": false,
+   "in_darush": true,
+   "shared_with": null,
+   "header": null,
+   "hidden": true
   },
   {
    "id": "2026-05-07|יניב|16:00",
@@ -915,7 +1078,7 @@
    "location": null,
    "status": "not_compared",
    "match": null,
-   "reason": "no_sheet",
+   "reason": "after_schedule",
    "students": [
     {
      "name": "דני לוי",
@@ -952,7 +1115,13 @@
     }
    ],
    "gap_count": 0,
-   "text": "אין עמודה בייצוא שיטס לתאריך זה — 1 שיעור בדרוש תיקון (שעות: 16:00) לא הושוו. יש לבדוק."
+   "text": "השיבוץ מולא עד 06.05, והשיעור הזה אחרי התאריך הזה. עדיין אין מול מה להשוות.",
+   "explain": "השיבוץ מולא עד 06.05, והשיעור הזה אחרי התאריך הזה. עדיין אין מול מה להשוות.",
+   "in_yitzua": false,
+   "in_darush": true,
+   "shared_with": null,
+   "header": null,
+   "hidden": true
   }
  ],
  "tutors": [
@@ -971,6 +1140,7 @@
    "only_yitzua": 0,
    "only_darush": 0,
    "not_compared": 0,
+   "after_schedule": 0,
    "gap_types": {
     "לסמן באדום": 1,
     "להוסיף": 1,
@@ -993,8 +1163,9 @@
    "only_yitzua": 0,
    "only_darush": 0,
    "not_compared": 1,
+   "after_schedule": 1,
    "gap_types": {},
-   "open_items": 1
+   "open_items": 0
   },
   {
    "tutor": "גל שחר",
@@ -1011,6 +1182,7 @@
    "only_yitzua": 0,
    "only_darush": 0,
    "not_compared": 0,
+   "after_schedule": 0,
    "gap_types": {
     "להוסיף": 1
    },
@@ -1031,6 +1203,7 @@
    "only_yitzua": 1,
    "only_darush": 0,
    "not_compared": 0,
+   "after_schedule": 0,
    "gap_types": {},
    "open_items": 1
   },
@@ -1049,12 +1222,13 @@
    "only_yitzua": 0,
    "only_darush": 0,
    "not_compared": 1,
+   "after_schedule": 1,
    "gap_types": {
     "לסמן נוכחות": 3,
     "להוסיף": 1,
     "להסיר": 1
    },
-   "open_items": 4
+   "open_items": 3
   },
   {
    "tutor": "נגה פז",
@@ -1071,6 +1245,7 @@
    "only_yitzua": 0,
    "only_darush": 0,
    "not_compared": 0,
+   "after_schedule": 0,
    "gap_types": {},
    "open_items": 0
   },
@@ -1089,6 +1264,7 @@
    "only_yitzua": 0,
    "only_darush": 0,
    "not_compared": 0,
+   "after_schedule": 0,
    "gap_types": {
     "להסיר": 1
    },
@@ -1103,14 +1279,17 @@
     "אנגלית"
    ],
    "yitzua_lessons": 0,
-   "darush_lessons": 2,
+   "darush_lessons": 3,
    "match": 0,
    "gaps": 0,
    "only_yitzua": 0,
-   "only_darush": 0,
+   "only_darush": 1,
    "not_compared": 2,
-   "gap_types": {},
-   "open_items": 2
+   "after_schedule": 0,
+   "gap_types": {
+    "להסיר": 2
+   },
+   "open_items": 3
   },
   {
    "tutor": "רותם",
@@ -1127,6 +1306,7 @@
    "only_yitzua": 1,
    "only_darush": 0,
    "not_compared": 0,
+   "after_schedule": 0,
    "gap_types": {},
    "open_items": 1
   },
@@ -1145,6 +1325,7 @@
    "only_yitzua": 1,
    "only_darush": 0,
    "not_compared": 0,
+   "after_schedule": 0,
    "gap_types": {
     "לסמן נוכחות": 1
    },
@@ -1165,6 +1346,7 @@
    "only_yitzua": 0,
    "only_darush": 0,
    "not_compared": 0,
+   "after_schedule": 0,
    "gap_types": {},
    "open_items": 0
   }
@@ -1172,36 +1354,74 @@
  "totals": {
   "gaps": {
    "להוסיף": 3,
-   "להסיר": 3,
+   "להסיר": 5,
    "לסמן באדום": 1,
    "לסמן בירוק": 0,
    "לסמן נוכחות": 4,
    "לא מתעדכן": 0
   },
   "only_yitzua": 3,
-  "only_darush": 0,
-  "not_compared": 4,
-  "open_lessons": 14
+  "only_darush": 1,
+  "not_compared": 2,
+  "after_schedule": 2,
+  "open_lessons": 13
+ },
+ "filled_until": "2026-05-06",
+ "policy": {
+  "cancelled_column": "remove",
+  "empty_past_column": "check",
+  "after_schedule": "group",
+  "shared_column": "by_darush",
+  "first_name_branch_word": "keep"
  },
  "accounting": {
-  "darush_lessons": 17,
+  "darush_lessons": 18,
   "yitzua_lessons": 16,
   "match": 6,
   "gaps": 7,
   "only_yitzua": 3,
-  "only_darush": 0,
+  "only_darush": 1,
   "not_compared": 4,
+  "not_compared_darush": 4,
+  "not_compared_yitzua": 0,
   "ignored_yitzua": 0,
   "ignored_darush": 0,
   "fuzzy_time": 1,
   "fuzzy_tutor": 0,
+  "by_names": 1,
+  "reasons": {
+   "after_schedule": 2,
+   "empty": 2
+  },
+  "after_schedule": 2,
+  "filled_until": "2026-05-06",
+  "schedule_first": "2026-05-03",
+  "schedule_last": "2026-05-06",
+  "window": [
+   "2026-05-03",
+   "2026-05-07"
+  ],
   "balanced": true
  },
  "notices": [
   {
    "kind": "data",
    "level": "warn",
-   "text": "ייצוא שיטס: אין עמודות לתאריכים שקיימים בדרוש תיקון — 07.05.2026. 2 שיעורים לא הושוו (מסומנים בדוח אצל כל מתרגל).",
+   "text": "ייצוא שיטס: בעמודה של אביבית לוי בתאריך 06.05.2026 (גיליון 'שבוע 3-7.5', עמודה M) יש שמות ללא שעת שיעור: מאיה כץ, הדס נחום, חנן ביטון. הם הותאמו לפי שמות התלמידים לשיעור של 15:00 שרשום בדרוש תיקון. יש להוסיף את השעה בשיבוץ.",
+   "tutor": "אביבית לוי",
+   "canon": "אביבית"
+  },
+  {
+   "kind": "after_schedule",
+   "level": "info",
+   "text": "2 שיעורים בדרוש תיקון בתאריכים שהשיבוץ עוד לא מכסה (אחרי 06.05.2026, היום האחרון שסומנה בו נוכחות בשיבוץ) לא הושוו.",
+   "tutor": null,
+   "canon": null
+  },
+  {
+   "kind": "shared_column",
+   "level": "warn",
+   "text": "ייצוא שיטס: העמודה 'אדיר ואלעד - כפר יונה' בתאריך 05.05.2026 משותפת לאדיר כהן ולאלעד. השיעורים שויכו לפי מי שרשום עליהם בדרוש תיקון: אדיר כהן — 1, אלעד — 0. לאלעד אין אף שיעור בדרוש תיקון ביום הזה — אם לימד/ה, השיעור חסר במערכת.",
    "tutor": null,
    "canon": null
   },
@@ -1222,7 +1442,7 @@
   {
    "kind": "absent_tutors",
    "level": "info",
-   "text": "מתרגלים ברשימה שלא נמצאו באף אחד מהקבצים בתקופה שנבדקה: אלכס, אלעד, גריפין, דעאל, מיכאל, מיקה, נדב, נועה, נעה, סמרה, עמית, ענבר, קמיל, קרן. אם מישהו מהם לימד — ייתכן שהשם נכתב אחרת בקבצים.",
+   "text": "מתרגלים ברשימה שלא נמצאו באף אחד מהקבצים בתקופה שנבדקה: אלכס, גריפין, דעאל, מיכאל, מיקה, נדב, נועה, נעה, סמרה, עמית, ענבר, קמיל, קרן. אם מישהו מהם לימד — ייתכן שהשם נכתב אחרת בקבצים.",
    "tutor": null,
    "canon": null
   }
@@ -1271,6 +1491,7 @@
   "ירקון",
   "כפר יונה",
   "צורן",
-  "רופין"
+  "רופין",
+  "תל מונד"
  ]
 }
