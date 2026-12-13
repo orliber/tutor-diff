@@ -162,10 +162,20 @@ def analyze(darush_bytes, yitzua_bytes, darush_name='', date_from=None, date_to=
     files, ValueError for the two-tutors-one-first-name collision."""
     wb1 = _load(darush_bytes, 'דרוש תיקון')
     wb2 = _load(yitzua_bytes, 'שיבוץ')
+    # The wrong kind of file in one of the two places (an old gap report, two schedule
+    # files…) gets its own message before the generic structure checks.
+    problem = be.input_problem(wb1, wb2)
+    if problem:
+        raise UserError(problem)
     _validate(wb1, wb2)
     lo, hi = _parse_iso(date_from), _parse_iso(date_to)
     window = (lo, hi) if lo and hi else be.date_range_from_filename(darush_name)
     result = be.compare(wb1, wb2, window)
+    # …and a comparison in which no lesson was read from one of the files is not a
+    # report: "everything matches" must never be the answer to "nothing was compared".
+    problem = be.input_problem(wb1, wb2, result)
+    if problem:
+        raise UserError(problem)
     _last['result'] = result
     return to_json(result, window)
 
@@ -188,7 +198,10 @@ def to_json(result, window=None):
     """ComparisonResult → a plain dict a UI can render with no further logic:
 
     sessions    the ledger, each lesson with its roster, status, how it was paired and
-                the ready-made Hebrew text of what has to be done
+                the ready-made Hebrew text of what has to be done. 'explain' is the
+                sentence for a lesson that is not a plain roster comparison; 'hidden'
+                marks the lessons the page folds away by default (after the last day
+                filled in the schedule — POLICY['after_schedule'])
     tutors      one line per tutor: lessons per file, per status, gaps per type
     totals      gap counts per type + lessons that exist in one file only
     accounting  lesson counts and the 'balanced' check
@@ -198,7 +211,7 @@ def to_json(result, window=None):
     for d in result.differences:
         diffs_by_lesson[(d['date'], d['tutor'], d['time'])].append(d)
     missing_by_lesson = {(m['date'], m['tutor'], m['time']): m for m in result.missing_darush_sessions}
-    empty_by_day = {(e['date'], e['tutor']): e for e in result.empty_sessions}
+    group_after = be.POLICY['after_schedule'] == 'group'
 
     sessions, seen_ids = [], Counter()
     for i, sx in enumerate(sorted(result.sessions,
@@ -223,8 +236,7 @@ def to_json(result, window=None):
         if sx['status'] == 'only_yitzua':
             text = be.warning_text(missing_by_lesson[key]) if key in missing_by_lesson else ''
         elif sx['status'] == 'not_compared':
-            e = empty_by_day.get((sx['date'], sx['tutor']))
-            text = be.warning_text(e) if e else ''
+            text = be.session_explain(sx)
         elif ds:
             text = be.build_note(ds)
         else:
@@ -244,6 +256,10 @@ def to_json(result, window=None):
             'location': sx['location'], 'status': sx['status'], 'match': sx['match'],
             'reason': sx['reason'], 'students': students,
             'gap_count': sum(1 for st in students if st['gap']), 'text': text,
+            'explain': be.session_explain(sx),
+            'in_yitzua': sx['in_yitzua'], 'in_darush': sx['in_darush'],
+            'shared_with': sx.get('shared_with'), 'header': sx.get('header'),
+            'hidden': group_after and sx['reason'] == 'after_schedule',
         })
 
     # ── per tutor ──
@@ -256,7 +272,7 @@ def to_json(result, window=None):
                 'default_subject': be.tutor_subject(full.split()[0] if full.split() else canon, None),
                 'subjects': [], 'yitzua_lessons': 0, 'darush_lessons': 0,
                 'match': 0, 'gaps': 0, 'only_yitzua': 0, 'only_darush': 0, 'not_compared': 0,
-                'gap_types': {}, 'open_items': 0,
+                'after_schedule': 0, 'gap_types': {}, 'open_items': 0,
             }
         return tutors[full]
     for canon, full in result.tutor_full_map.items():
@@ -265,12 +281,14 @@ def to_json(result, window=None):
         t = tutor_row(sx['canon'], sx['tutor'])
         if sx['subject'] not in t['subjects']:
             t['subjects'].append(sx['subject'])
-        if sx['status'] in ('match', 'gaps', 'only_yitzua'):
+        if sx['in_yitzua']:
             t['yitzua_lessons'] += 1
-        if sx['status'] in ('match', 'gaps', 'only_darush', 'not_compared'):
+        if sx['in_darush']:
             t['darush_lessons'] += 1
         t[sx['status']] += 1
-        if sx['status'] != 'match':
+        if sx['reason'] == 'after_schedule':
+            t['after_schedule'] += 1
+        if sx['status'] != 'match' and not sx['hidden']:
             t['open_items'] += 1
         for st in sx['students']:
             if st['gap']:
@@ -295,9 +313,15 @@ def to_json(result, window=None):
             'gaps': {t: totals.get(t, 0) for t in be.ALL_GAP_TYPES},
             'only_yitzua': len(result.missing_darush_sessions),
             'only_darush': sum(1 for sx in sessions if sx['status'] == 'only_darush'),
-            'not_compared': sum(1 for sx in sessions if sx['status'] == 'not_compared'),
-            'open_lessons': sum(1 for sx in sessions if sx['status'] != 'match'),
+            # 'not_compared' = the ones a person has to look at; the lessons that are
+            # only waiting for the schedule to be filled are counted apart
+            'not_compared': sum(1 for sx in sessions
+                                if sx['status'] == 'not_compared' and not sx['hidden']),
+            'after_schedule': sum(1 for sx in sessions if sx['reason'] == 'after_schedule'),
+            'open_lessons': sum(1 for sx in sessions if sx['status'] != 'match' and not sx['hidden']),
         },
+        'filled_until': result.accounting.get('filled_until'),
+        'policy': dict(be.POLICY),
         'accounting': dict(result.accounting),
         'notices': [dict(n) for n in result.notices],
         'roster': get_roster(),
@@ -362,7 +386,8 @@ def _put(ws, col, row, rows, default_fill=None):
 
 
 def demo_files():
-    """(darush_bytes, yitzua_bytes, darush_name) — invented names, no real people."""
+    """(darush_bytes, yitzua_bytes, darush_name) — invented names, no real people.
+    Thursday 07.05 is in דרוש תיקון only: the schedule is filled up to Wednesday."""
     darush = [
         ('03.05.2026', 'יניב כהן', [('T', '16:00'), ('S', 'דני לוי'), ('S', 'נועה שמש'), ('S', 'רון בכר'),
                                    ('T', '17:30'), ('S', 'טל אור'), ('S', 'גיא מור'), ('S', 'עומר חן')]),
@@ -379,6 +404,7 @@ def demo_files():
         (None, 'ניצן בר', [('T', '16:00 אנגלית'), ('S', 'גילי שמר'), ('S', 'אופיר דן')]),
         ('06.05.2026', 'אביבית לוי', [('T', '15:00'), ('S', 'מאיה כץ'), ('S', 'הדס נחום'), ('S', 'חנן ביטון')]),
         (None, 'שיר אלון', [('T', '17:00'), ('S', 'צליל ורדי'), ('S', 'פזית שושן')]),
+        (None, 'סיגל אור', [('T', '15:00'), ('S', 'תמר אזולאי'), ('S', 'אביב נוי')]),
         ('07.05.2026', 'יניב כהן', [('T', '16:00'), ('S', 'דני לוי'), ('S', 'נועה שמש'), ('S', 'רון בכר')]),
         (None, 'אדיר כהן', [('T', '14:00'), ('S', 'שקד מלכה'), ('S', 'זיו קליין')]),
     ]
@@ -395,10 +421,14 @@ def demo_files():
         (None, 'גל - אלתרמן', [('T', '17:20'), ('S', 'בר סבן'), ('S', 'נוי פז'), ('S', 'שני מור'), ('S', 'פלג רון')]),
         (None, 'סיגל - תל מונד', [('T', '15:00'), ('T', '16:30')]),
         (None, 'שיר - זום', [('T', '19:00'), ('S', 'צליל ורדי'), ('S', 'עלמה בן')]),
-        ('יום שלישי 05.05.2026', 'אדיר - כפר יונה', [('T', '14:00'), ('S', 'שקד מלכה'), ('S', 'זיו קליין'), ('S', 'עדי רז')]),
+        # a column two tutors share — every lesson goes to whoever דרוש תיקון lists it under
+        ('יום שלישי 05.05.2026', 'אדיר ואלעד - כפר יונה', [('T', '14:00'), ('S', 'שקד מלכה'), ('S', 'זיו קליין'), ('S', 'עדי רז')]),
         (None, 'ינון - גאולים', [('T', '15:30'), ('S', 'לביא גל'), ('S', 'תום ארד')]),
         (None, 'ניצן - רופין', [('T', '16:00 אנגלית'), ('S', 'גילי שמר'), ('S', 'אופיר דן', None, True)]),
-        ('יום רביעי 06.05.2026', 'אביבית - ירקון', [('T', '15:00'), ('S', 'מאיה כץ'), ('S', 'הדס נחום'), ('S', 'חנן ביטון')]),
+        # the time cell is missing — the lesson is found by its students
+        ('יום רביעי 06.05.2026', 'אביבית - ירקון', [('S', 'מאיה כץ'), ('S', 'הדס נחום'), ('S', 'חנן ביטון')]),
+        # cancelled per the header, still registered in the system
+        (None, 'סיגל - תל מונד חולה התבטל', [('T', '15:00'), ('S', 'תמר אזולאי', None, True), ('S', 'אביב נוי', None, True)]),
         (None, 'שיר - זום', [('T', '17:00'), ('S', 'צליל ורדי'), ('S', 'פזית שושן', None)]),
         (None, 'רותם - חגור', [('T', '16:00'), ('S', 'יהלי פרי'), ('S', 'אגם דור')]),
     ]

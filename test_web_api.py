@@ -73,11 +73,16 @@ class TestAnalyze(Base):
     def test_the_demo_week_contains_one_of_everything(self):
         # The demo is what the page opens with, so it has to show every kind of finding.
         statuses = {sx['status'] for sx in self.r['sessions']}
-        self.assertEqual(statuses, {'match', 'gaps', 'only_yitzua', 'not_compared'})
+        self.assertEqual(statuses, {'match', 'gaps', 'only_yitzua', 'only_darush', 'not_compared'})
+        reasons = {sx['reason'] for sx in self.r['sessions'] if sx['reason']}
+        self.assertEqual(reasons, {'empty', 'after_schedule', 'cancelled'})
+        self.assertIn('by_names', {sx['match'] for sx in self.r['sessions']})
+        self.assertTrue(any(sx['shared_with'] for sx in self.r['sessions']))
         gaps = {st['gap'] for sx in self.r['sessions'] for st in sx['students'] if st['gap']}
         self.assertLessEqual({be.GAP_ADD, be.GAP_REMOVE, be.GAP_UNMARKED, be.GAP_MARK_RED}, gaps)
         self.assertEqual({n['kind'] for n in self.r['notices']},
-                         {'data', 'former_tutor', 'unknown_tutor', 'absent_tutors'})
+                         {'data', 'former_tutor', 'unknown_tutor', 'absent_tutors',
+                          'shared_column', 'after_schedule'})
         self.assertTrue(any(st['move'] for sx in self.r['sessions'] for st in sx['students']))
 
     def test_ledger_balances_and_matches_the_accounting(self):
@@ -116,7 +121,9 @@ class TestAnalyze(Base):
     def test_tutor_rows_add_up_to_the_sessions(self):
         for t in self.r['tutors']:
             mine = [sx for sx in self.r['sessions'] if sx['tutor'] == t['tutor']]
-            self.assertEqual(t['open_items'], sum(1 for sx in mine if sx['status'] != 'match'), t['tutor'])
+            self.assertEqual(t['open_items'],
+                             sum(1 for sx in mine if sx['status'] != 'match' and not sx['hidden']),
+                             t['tutor'])
             self.assertEqual(sum(t['gap_types'].values()),
                              sum(1 for sx in mine for st in sx['students'] if st['gap']), t['tutor'])
 
@@ -391,3 +398,146 @@ class TestGeneratedFiles(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+# ════════════════════════════════════════════════════════════════════════════════
+# QA report of 13.12.2026 — what the bridge must refuse, and what it passes to the page
+# ════════════════════════════════════════════════════════════════════════════════
+
+def _xlsx(wb):
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def _darush(columns):
+    from openpyxl import Workbook
+    wb = Workbook(); ws = wb.active
+    for col, (date, tutor, rows) in enumerate(columns, start=1):
+        if date: ws.cell(1, col, date)
+        ws.cell(2, col, tutor)
+        web_api._put(ws, col, 5, rows)
+    return _xlsx(wb)
+
+
+def _schedule(columns, title='שבוע'):
+    from openpyxl import Workbook
+    wb = Workbook(); ws = wb.active; ws.title = title
+    for col, (header, tutor, rows) in enumerate(columns, start=1):
+        if header: ws.cell(1, col, header)
+        ws.cell(2, col, tutor)
+        web_api._put(ws, col, 4, rows, default_fill='FF00FF00')
+    return _xlsx(wb)
+
+
+class TestRefusedInputs(Base):
+    """#1, #8: no report may come out of files that were not really compared."""
+
+    def _error(self, darush, yitzua, name=''):
+        out = json.loads(quiet(web_api.analyze_json, darush, yitzua, name))
+        self.assertFalse(out['ok'], 'a report was produced')
+        return out['error']
+
+    def test_an_old_gap_report_instead_of_darush(self):
+        quiet(web_api.analyze, self.darush, self.yitzua, self.name)
+        old_report = quiet(web_api.report_xlsx)
+        self.assertIn('דוח פערים', self._error(old_report, self.yitzua, 'דוח_פערים_03.05-07.05.xlsx'))
+
+    def test_an_old_gap_report_instead_of_the_schedule(self):
+        quiet(web_api.analyze, self.darush, self.yitzua, self.name)
+        old_report = quiet(web_api.report_xlsx)
+        self.assertIn('דוח פערים', self._error(self.darush, old_report, self.name))
+
+    def test_two_schedule_files(self):
+        err = self._error(self.yitzua, self.yitzua)
+        self.assertIn('שני הקבצים שנבחרו הם קבצי שיבוץ', err)
+        self.assertIn('דרוש תיקון', err)
+        self.assertNotIn('שם פרטי', err)               # the misleading message of before
+
+    def test_two_darush_files(self):
+        self.assertIn('שני הקבצים שנבחרו הם קבצי דרוש תיקון', self._error(self.darush, self.darush))
+
+    def test_darush_with_no_lesson_at_all(self):
+        empty = _darush([('03.05.2026', 'יניב כהן', [('T', '16:00')])])
+        err = self._error(empty, self.yitzua)
+        self.assertIn('לא נמצא אף שיעור', err)
+        self.assertIn('דרוש תיקון', err)
+
+    def test_schedule_with_no_lesson_in_the_period(self):
+        march = _schedule([('יום ראשון 08.03.2026', 'יניב - צורן', [('T', '16:00'), ('S', 'דני לוי')])])
+        err = self._error(self.darush, march, self.name)
+        self.assertIn('בקובץ השיבוץ לא נמצא אף שיעור בתקופה שנבדקה', err)
+        self.assertIn('03.05.2026', err)       # the period that was checked…
+        self.assertIn('08.03.2026', err)       # …and where the schedule does have lessons
+
+    def test_two_tutors_with_one_first_name_no_longer_block_the_report(self):
+        d = _darush([('03.05.2026', 'נועה צדוק', [('T', '16:00'), ('S', 'דני לוי')]),
+                     (None, 'נועה קדמי', [('T', '17:00'), ('S', 'טל אור')])])
+        y = _schedule([('יום ראשון 03.05.2026', 'נועה צ - זום', [('T', '16:00'), ('S', 'דני לוי')]),
+                       (None, 'נועה ק - זום', [('T', '17:00'), ('S', 'טל אור')])])
+        r = quiet(web_api.analyze, d, y)
+        self.assertEqual(sorted(t['tutor'] for t in r['tutors']), ['נועה צדוק', 'נועה קדמי'])
+        self.assertEqual({sx['status'] for sx in r['sessions']}, {'match'})
+        self.assertEqual(len({sx['id'] for sx in r['sessions']}), 2)
+
+
+class TestWhatThePageGets(Base):
+    """The fields the page renders the new cases from."""
+
+    def _result(self):
+        d = _darush([
+            ('03.05.2026', 'יניב כהן', [('T', '16:00'), ('S', 'דני לוי')]),
+            (None, 'ענבר גל', [('T', '15:00'), ('S', 'טל אור')]),
+            (None, 'אלכס רום', [('T', '17:00'), ('S', 'גיא מור')]),
+            ('04.05.2026', 'יניב כהן', [('T', '16:00'), ('S', 'דני לוי')]),
+            ('05.05.2026', 'יניב כהן', [('T', '16:00'), ('S', 'דני לוי')]),
+            ('06.05.2026', 'יניב כהן', [('T', '16:00'), ('S', 'דני לוי')]),
+        ])
+        y = _schedule([
+            ('יום ראשון 03.05.2026', 'יניב - צורן', [('T', '16:00'), ('S', 'דני לוי')]),
+            (None, 'ענבר - זום חולה התבטל', []),
+            (None, 'אלכס - מתן', []),
+            ('יום שני 04.05.2026', 'יניב - צורן', [('T', '16:00'), ('S', 'דני לוי')]),
+        ])
+        return quiet(web_api.analyze, d, y)
+
+    def test_every_lesson_carries_its_explanation_and_reason(self):
+        r = self._result()
+        by = {(sx['day'], sx['canon']): sx for sx in r['sessions']}
+        self.assertEqual((by[('03.05', 'ענבר')]['status'], by[('03.05', 'ענבר')]['reason']),
+                         ('only_darush', 'cancelled'))
+        self.assertIn('בוטל', by[('03.05', 'ענבר')]['explain'])
+        self.assertEqual(by[('03.05', 'אלכס')]['reason'], 'empty')
+        self.assertIn('אם השיעור התקיים', by[('03.05', 'אלכס')]['explain'])
+        self.assertEqual(by[('05.05', 'יניב')]['reason'], 'after_schedule')
+        self.assertIn('04.05', by[('05.05', 'יניב')]['explain'])
+        self.assertEqual(by[('03.05', 'יניב')]['explain'], '')
+
+    def test_lessons_after_the_schedule_are_hidden_and_not_counted_as_open(self):
+        r = self._result()
+        hidden = [sx for sx in r['sessions'] if sx['hidden']]
+        self.assertEqual([sx['day'] for sx in hidden], ['05.05', '06.05'])
+        self.assertEqual(r['totals']['after_schedule'], 2)
+        self.assertEqual(r['totals']['not_compared'], 1)        # אלכס — the two hidden ones are apart
+        self.assertEqual(r['totals']['open_lessons'], 2)        # ענבר (cancelled) + אלכס (empty)
+        yaniv = [t for t in r['tutors'] if t['canon'] == 'יניב'][0]
+        self.assertEqual((yaniv['open_items'], yaniv['after_schedule']), (0, 2))
+        self.assertEqual(r['filled_until'], '2026-05-04')
+        self.assertEqual(r['policy'], dict(be.POLICY))
+
+    def test_recorded_alternative_shows_them_as_open_lessons(self):
+        old = dict(be.POLICY)
+        self.addCleanup(lambda: (be.POLICY.clear(), be.POLICY.update(old)))
+        be.POLICY['after_schedule'] = 'show'
+        r = self._result()
+        self.assertEqual([sx for sx in r['sessions'] if sx['hidden']], [])
+        self.assertEqual(r['totals']['open_lessons'], 4)
+        self.assertEqual(r['totals']['not_compared'], 3)
+
+    def test_report_keeps_a_row_for_every_not_compared_lesson(self):
+        self._result()
+        text = ' '.join(row for rows in report_rows(quiet(web_api.report_xlsx)).values() for row in rows)
+        self.assertIn('השיבוץ עוד לא מולא לתאריך הזה (מולא עד 04.05)', text)
+        self.assertIn('העמודה בייצוא שיטס ריקה', text)
+        self.assertIn("השיעור בוטל לפי כותרת העמודה בשיבוץ ('ענבר - זום חולה התבטל')", text)
+        self.assertIn('להסיר את: טל אור', text)
