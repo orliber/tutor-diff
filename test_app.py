@@ -920,6 +920,253 @@ class TestSaveFailureHandling(_IsolatedMainWindowTestCase):
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
+# Payment-critical gaps, end to end through Worker.run() (real .xlsx files on
+# disk -> fix_xlsx -> compare -> build_report -> the dict the UI renders).
+#
+# The comparison rules themselves are pinned down in test_build_excel.py; what
+# these check is that the APP doesn't lose any of it on the way: that a run
+# whose only finding is an unmarked attendance / a lesson that exists in one
+# file only / a tutor who left is NOT answered with "no gaps found", that the
+# counts handed to the UI are right, and that the saved report contains it.
+# ═══════════════════════════════════════════════════════════════════════════════
+
+def _write_darush(path, columns):
+    """columns: [(date_str_or_None, tutor_full, [(time, [(student, fill)])])]"""
+    wb = Workbook()
+    ws = wb.active
+    for col, (date, tutor, lessons) in enumerate(columns, start=1):
+        if date:
+            ws.cell(1, col, date)
+        ws.cell(2, col, tutor)
+        row = 5
+        for t, students in lessons:
+            ws.cell(row, col, t); row += 1
+            for name, fill in students:
+                ws.cell(row, col, name).fill = fill; row += 1
+    wb.save(path)
+
+
+def _write_yitzua(path, columns):
+    """columns: [(day_header_or_None, tutor_loc, [(time, [(student, fill)])])]"""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'שבוע'
+    for col, (header, tutor, lessons) in enumerate(columns, start=1):
+        if header:
+            ws.cell(1, col, header)
+        ws.cell(2, col, tutor)
+        row = 4
+        for t, students in lessons:
+            ws.cell(row, col, t); row += 1
+            for name, fill in students:
+                ws.cell(row, col, name).fill = fill; row += 1
+    wb.save(path)
+
+
+def _report_text(path):
+    from openpyxl import load_workbook
+    wb = load_workbook(path)
+    return {ws.title: ' ## '.join(str(ws.cell(r, 5).value) + ' @' + str(ws.cell(r, 7).value or '')
+                                  for r in range(4, ws.max_row + 1) if ws.cell(r, 5).value)
+            for ws in wb.worksheets}
+
+
+class TestWorkerPaymentCriticalGaps(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.mkdtemp(prefix='tutordiff_gaps_test_')
+        self.output = os.path.join(self._tmp, 'report.xlsx')
+
+    def tearDown(self):
+        shutil.rmtree(self._tmp, ignore_errors=True)
+
+    def _run(self, darush_cols, yitzua_cols, darush_name='darush.xlsx', date_filter=None):
+        d = os.path.join(self._tmp, darush_name)
+        y = os.path.join(self._tmp, 'yitzua.xlsx')
+        _write_darush(d, darush_cols)
+        _write_yitzua(y, yitzua_cols)
+        use_filter = date_filter is not None
+        start, end = date_filter or (None, None)
+        worker = appmod.Worker(d, y, use_filter, start, end, self.output)
+        finished, errors = [], []
+        worker.finished.connect(finished.append)
+        worker.error.connect(errors.append)
+        worker.run()
+        return finished, errors
+
+    def test_unmarked_attendance_alone_is_a_finding_not_no_gaps(self):
+        # The reported bug, through the whole app: rosters identical, tutor
+        # marked nothing. Must produce a report — not "the files match".
+        finished, errors = self._run(
+            [('01.05.2026', 'יניב כהן', [('14:00', [('יוסי לוי', NONE_FILL), ('דנה כהן', NONE_FILL)])])],
+            [('יום שישי 01.05.2026', 'יניב - צורן',
+              [('14:00', [('יוסי לוי', NONE_FILL), ('דנה כהן', GREEN)])])])
+        self.assertEqual(errors, [])
+        self.assertEqual(len(finished), 1)
+        res = finished[0]
+        self.assertEqual([(d['type'], d['student']) for d in res['diffs']],
+                         [('לסמן נוכחות', 'יוסי לוי')])
+        self.assertEqual(res['unmarked'], 1)
+        self.assertEqual((res['add'], res['remove'], res['mark']), (0, 0, 0))
+        text = _report_text(self.output)['מתמטיקה']
+        self.assertIn('לא סומנה נוכחות: ⬜ יוסי לוי @יניב', text)
+
+    def test_lesson_only_in_schedule_for_tutor_missing_from_darush(self):
+        # ינון's lesson was never entered into the system at all.
+        finished, errors = self._run(
+            [('01.05.2026', 'אדיר כהן', [('14:00', [('יוסי לוי', NONE_FILL)])])],
+            [('יום שישי 01.05.2026', 'אדיר - כפר יונה', [('14:00', [('יוסי לוי', GREEN)])]),
+             (None, 'ינון - צורן', [('16:00', [('עידן ברק', GREEN), ('טל אור', NONE_FILL)])])])
+        self.assertEqual(errors, [])
+        res = finished[0]
+        self.assertEqual(res['diffs'], [])
+        self.assertEqual([(m['canon'], m['time']) for m in res['missing_darush']], [('ינון', '16:00')])
+        self.assertEqual(res['warnings'], 1)
+        text = _report_text(self.output)['מתמטיקה']
+        self.assertIn('שיעור של 16:00 קיים בייצוא שיטס בלבד', text)
+        self.assertIn('עידן ברק 🟢', text)
+        self.assertIn('טל אור ⬜יש לסמן', text)
+        self.assertIn('@ינון', text)
+
+    def test_lesson_only_in_darush_for_new_english_tutor(self):
+        finished, errors = self._run(
+            [('01.05.2026', 'אדיר כהן', [('14:00', [('יוסי לוי', NONE_FILL)])]),
+             (None, 'שירי לוי', [('16:00', [('עידן ברק', NONE_FILL)])])],
+            [('יום שישי 01.05.2026', 'אדיר - כפר יונה', [('14:00', [('יוסי לוי', GREEN)])])])
+        self.assertEqual(errors, [])
+        res = finished[0]
+        self.assertEqual([(d['type'], d['student'], d['subject']) for d in res['diffs']],
+                         [('להסיר', 'עידן ברק', 'אנגלית')])
+        self.assertEqual((res['math'], res['eng'], res['remove']), (0, 1, 1))
+        self.assertIn('להסיר את: עידן ברק @שירי', _report_text(self.output)['אנגלית'])
+
+    def test_truly_matching_files_still_say_no_gaps(self):
+        finished, errors = self._run(
+            [('01.05.2026', 'אדיר כהן', [('14:00', [('יוסי לוי', NONE_FILL)])])],
+            [('יום שישי 01.05.2026', 'אדיר - כפר יונה', [('14:00', [('יוסי לוי', GREEN)])])])
+        self.assertEqual(finished, [])
+        self.assertEqual(len(errors), 1)
+        self.assertIn('לא נמצאו פערים', errors[0])
+        self.assertFalse(os.path.exists(self.output))
+
+    def test_former_tutor_in_matching_files_still_produces_a_report(self):
+        # No gap between the files, but נגה no longer teaches — a lesson that is
+        # still registered for her has to reach the coordinator.
+        finished, errors = self._run(
+            [('01.05.2026', 'נגה לוי', [('14:00', [('יוסי לוי', NONE_FILL)])])],
+            [('יום שישי 01.05.2026', 'נגה - זום', [('14:00', [('יוסי לוי', GREEN)])])])
+        self.assertEqual(errors, [])
+        res = finished[0]
+        self.assertEqual(res['diffs'], [])
+        self.assertEqual([n['kind'] for n in res['notices'] if n['level'] != 'info'], ['former_tutor'])
+        self.assertEqual(res['warnings'], 1)
+        self.assertIn('הוסר/ה מרשימת המתרגלים', _report_text(self.output)['אנגלית'])
+
+    _LATE_LESSON = dict(
+        darush_cols=[('01.05.2026', 'אדיר כהן', [('14:00', [('יוסי לוי', NONE_FILL)])])],
+        yitzua_cols=[('יום שישי 01.05.2026', 'אדיר - כפר יונה', [('14:00', [('יוסי לוי', GREEN)])]),
+                     ('יום רביעי 20.05.2026', 'אדיר - כפר יונה', [('14:00', [('עידן ברק', GREEN)])])])
+
+    def test_period_in_the_darush_file_name_widens_the_check(self):
+        # דרוש תיקון's only column is 01.05, but its file name says the export
+        # covers the whole of May — so the schedule lesson on 20.05 is inside
+        # the checked period and is a lesson missing from דרוש תיקון.
+        finished, errors = self._run(
+            darush_name='תוכנית-כיתה-2026-05-01-to-2026-05-31__1_.xlsx', **self._LATE_LESSON)
+        self.assertEqual(errors, [])
+        self.assertEqual([(m['date'], m['time']) for m in finished[0]['missing_darush']],
+                         [(datetime(2026, 5, 20), '14:00')])
+
+    def test_without_a_period_only_the_darush_dates_are_checked(self):
+        finished, errors = self._run(**self._LATE_LESSON)
+        self.assertEqual(finished, [])
+        self.assertIn('לא נמצאו פערים', errors[0])
+
+    def test_date_filter_widens_the_check_and_then_limits_the_result(self):
+        finished, errors = self._run(
+            date_filter=(datetime(2026, 5, 1), datetime(2026, 5, 31)), **self._LATE_LESSON)
+        self.assertEqual(errors, [])
+        self.assertEqual([m['date'] for m in finished[0]['missing_darush']], [datetime(2026, 5, 20)])
+
+        finished, errors = self._run(
+            date_filter=(datetime(2026, 5, 1), datetime(2026, 5, 10)), **self._LATE_LESSON)
+        self.assertEqual(finished, [])
+        self.assertIn('לא נמצאו פערים בין', errors[0])
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# The preview screen shows the gap types / warnings added with the fixes above
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class TestNewGapTypesInUI(_IsolatedMainWindowTestCase):
+    def test_student_pills_have_a_row_for_every_gap_type(self):
+        from build_excel import ALL_GAP_TYPES
+        glist = [{'type': t, 'student': 'תלמיד {}'.format(i), 'attendance': None}
+                 for i, t in enumerate(ALL_GAP_TYPES)]
+        lay = appmod.MainWindow._student_pills(glist)
+        # להסיר + לא מתעדכן share one row; every other type has its own
+        self.assertEqual(lay.count(), len(ALL_GAP_TYPES) - 1)
+
+    def test_unmarked_and_mark_green_each_get_a_row(self):
+        glist = [{'type': 'לסמן נוכחות', 'student': 'א', 'attendance': 'לא סומן'},
+                 {'type': 'לסמן בירוק', 'student': 'ב', 'attendance': None}]
+        self.assertEqual(appmod.MainWindow._student_pills(glist).count(), 2)
+
+    def test_unknown_gap_type_is_still_shown(self):
+        glist = [{'type': 'סוג שעוד לא קיים', 'student': 'א', 'attendance': None}]
+        self.assertEqual(appmod.MainWindow._student_pills(glist).count(), 1)
+
+    def _labels(self, widget):
+        from PyQt6.QtWidgets import QLabel
+        return [lbl.text() for lbl in widget.findChildren(QLabel)]
+
+    def test_warn_group_renders_every_kind_of_item(self):
+        items = [
+            {'kind': 'empty', 'date': datetime(2026, 5, 1), 'tutor': 'ינון לוי', 'canon': 'ינון',
+             'subject': 'מתמטיקה', 'location': None, 'count': 2},
+            {'kind': 'no_sheet', 'date': datetime(2026, 5, 2), 'tutor': 'ינון לוי', 'canon': 'ינון',
+             'subject': 'מתמטיקה', 'location': None, 'count': 1, 'times': ['16:00']},
+            {'kind': 'missing_darush', 'date': datetime(2026, 5, 3), 'tutor': 'ינון לוי',
+             'canon': 'ינון', 'time': '17:00', 'subject': 'מתמטיקה', 'location': 'צורן',
+             'students': {'עידן ברק': 'הגיע', 'טל אור': 'לא סומן'}},
+        ]
+        text = ' ## '.join(self._labels(self.win._build_warn_group('ינון לוי', items)))
+        self.assertIn('01.05.2026 — ייצוא שיטס ריק — יש 2 שיעורים בדרוש תיקון', text)
+        self.assertIn('02.05.2026 — אין עמודה בייצוא שיטס לתאריך זה — 1 שיעור בדרוש תיקון', text)
+        self.assertIn('03.05.2026 — שיעור חסר בדרוש תיקון — שיעור של 17:00', text)
+        self.assertIn('עידן ברק 🟢', text)
+        self.assertIn('טל אור ⬜יש לסמן', text)
+
+    def test_notices_are_shown_in_the_warning_banner(self):
+        res = {
+            'diffs': [], 'drange': '01.05.2026 — 10.05.2026',
+            'empty_sessions': [], 'missing_darush': [],
+            'notices': [{'kind': 'former_tutor', 'level': 'warn', 'tutor': 'נגה לוי', 'canon': 'נגה',
+                         'text': 'נגה לוי הוסר/ה מרשימת המתרגלים אך עדיין מופיע/ה בקבצים'}],
+            'add': 0, 'remove': 0, 'mark': 0, 'warnings': 1, 'output': '', 'math': 0, 'eng': 0,
+        }
+        self.win._populate_preview(res)
+        self.assertFalse(self.win._warn_banner.isHidden())
+        self.assertIn('נגה לוי הוסר/ה מרשימת המתרגלים',
+                      ' ## '.join(self._labels(self.win._warn_banner)))
+
+    def test_nav_badge_counts_blocking_notices(self):
+        self.win._last = {'empty_sessions': [{}], 'missing_darush': [{}, {}],
+                          'notices': [{'level': 'warn'}, {'level': 'info'}]}
+        self.win._preview_badge = self.win._preview_badge or __import__('PyQt6.QtWidgets').QtWidgets.QLabel()
+        self.win._update_nav_badge()
+        self.assertEqual(self.win._preview_badge.text(), '4')
+
+    def test_settings_roster_reflects_the_current_tutors(self):
+        for name in ('ינון', 'אביבית'):
+            self.assertIn(name, appmod.MATH_TUTORS)
+        for name in ('שיר', 'שירי', 'גל'):
+            self.assertIn(name, appmod.ENG_TUTORS)
+        for name in ('נגה', 'דקל', 'איתן'):
+            self.assertNotIn(name, appmod.MATH_TUTORS | appmod.ENG_TUTORS)
+        self.assertNotIn('גל', appmod.MATH_TUTORS)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
 # Global crash guard — the last line of defense against PyQt6 aborting the
 # whole process when a Python exception escapes a Qt slot invoked from the
 # event loop. Proves the installed hook shows an alert and, critically,
