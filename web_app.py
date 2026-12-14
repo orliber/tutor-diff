@@ -37,6 +37,7 @@ CALLABLE = {
     'analyze_json':     web_api.analyze_json,
     'demo_json':        web_api.demo_json,
     'set_roster_json':  web_api.set_roster_json,
+    'get_roster_json':  web_api.get_roster_json,
     'reset_roster':     web_api.reset_roster,
     'report_xlsx':      web_api.report_xlsx,
     'report_filename':  web_api.report_filename,

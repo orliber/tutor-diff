@@ -271,6 +271,26 @@ class TestExcelSaysExactlyWhatWasFound(Base):
         self.assertEqual({k for k, _ in want}, {l[1] for l in self.LABELS})
 
 
+class TestReportIdentity(Base):
+    """Two tabs of the local app share one process. The Excel a tab downloads must be the
+    report that tab shows — never the one another tab made in between."""
+
+    def test_the_excel_of_another_report_is_refused(self):
+        first = quiet(web_api.analyze, self.darush, self.yitzua, self.name)
+        self.assertTrue(quiet(web_api.report_xlsx, None, None, first['report_id']))
+        second = quiet(web_api.analyze, self.darush, self.yitzua, self.name, '2026-05-03', '2026-05-04')
+        self.assertNotEqual(first['report_id'], second['report_id'])
+        with self.assertRaises(web_api.UserError) as ctx:
+            quiet(web_api.report_xlsx, None, None, first['report_id'])
+        self.assertEqual(str(ctx.exception), web_api.STALE_REPORT)
+        self.assertTrue(quiet(web_api.report_xlsx, None, None, second['report_id']))
+        self.assertTrue(quiet(web_api.report_xlsx))          # a caller that names no report: as before
+
+    def test_the_roster_in_force_can_be_read(self):
+        web_api.set_roster({'math': ['רותם'], 'eng': [], 'former': {}})
+        self.assertEqual(json.loads(web_api.get_roster_json())['math'], ['רותם'])
+
+
 class TestRoster(Base):
     def test_default_roster_is_the_one_in_build_excel(self):
         r = web_api.get_roster()
@@ -375,6 +395,8 @@ class TestLocalServer(Base):
         out = json.loads(self.call('analyze_json', self.darush, self.yitzua, self.name)['value'])
         self.assertTrue(out['ok'])
         direct = quiet(web_api.analyze, self.darush, self.yitzua, self.name)
+        # the report id counts the reports of this process: the two calls are two reports
+        self.assertEqual(out['result'].pop('report_id') + 1, direct.pop('report_id'))
         self.assertEqual(out['result'], direct)
         xlsx = base64.b64decode(self.call('report_xlsx')['value']['$b64'])
         self.assertEqual(report_rows(xlsx), report_rows(quiet(web_api.report_xlsx)))
@@ -393,7 +415,7 @@ class TestLocalServer(Base):
             out = self.call(fn)
             self.assertFalse(out['ok'], fn)
         self.assertEqual(set(web_app.CALLABLE), {'detect_file_type', 'analyze_json', 'demo_json', 'set_roster_json',
-                                                 'reset_roster', 'report_xlsx', 'report_filename'})
+                                                 'reset_roster', 'report_xlsx', 'report_filename', 'get_roster_json'})
 
     def test_api_refuses_requests_that_are_not_from_the_page(self):
         body = {'fn': 'demo_json', 'args': []}

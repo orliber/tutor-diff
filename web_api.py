@@ -33,7 +33,9 @@ _DEFAULT_ROSTER = {
     'former': dict(be.FORMER_TUTORS),
 }
 
-_last = {'result': None}
+_last = {'result': None, 'id': 0}
+# what report_xlsx answers when the page asks for a report that is no longer the last one
+STALE_REPORT = 'STALE_REPORT'
 
 
 class UserError(ValueError):
@@ -77,6 +79,12 @@ def set_roster(roster):
 
 def reset_roster():
     return set_roster(default_roster())
+
+
+def get_roster_json():
+    """The roster in force — for the settings screen, which must not show the one frozen
+    inside a saved report."""
+    return json.dumps(get_roster(), ensure_ascii=False)
 
 
 def set_roster_json(text):
@@ -177,7 +185,12 @@ def analyze(darush_bytes, yitzua_bytes, darush_name='', date_from=None, date_to=
     if problem:
         raise UserError(problem)
     _last['result'] = result
-    return to_json(result, window)
+    _last['id'] += 1
+    out = to_json(result, window)
+    # The local app serves every tab from one process: a page names the report it shows
+    # when it asks for the Excel, so one tab can never download another tab's report.
+    out['report_id'] = _last['id']
+    return out
 
 
 def analyze_json(darush_bytes, yitzua_bytes, darush_name='', date_from=None, date_to=None):
@@ -336,12 +349,16 @@ def to_json(result, window=None):
 # Excel report
 # ═══════════════════════════════════════════════════════════════════════════════
 
-def report_xlsx(date_from=None, date_to=None):
+def report_xlsx(date_from=None, date_to=None, report_id=None):
     """The Excel report (bytes) of the last analyze(), optionally limited to a date
-    range — the same filtering the desktop app applies."""
+    range — the same filtering the desktop app applies. `report_id`: the id the page got
+    with the report it shows; when it is not the last analysis (another tab made one
+    since), the answer is STALE_REPORT and the page analyses its own files again."""
     result = _last['result']
     if result is None:
         raise UserError('אין תוצאות — יש להריץ השוואה קודם.')
+    if report_id is not None and int(report_id) != _last['id']:
+        raise UserError(STALE_REPORT)
     diffs, tfm, drange, empty, missing = result.as_tuple()
     lo, hi = _parse_iso(date_from), _parse_iso(date_to)
     if lo and hi:
