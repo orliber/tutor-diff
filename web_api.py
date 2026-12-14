@@ -260,6 +260,8 @@ def to_json(result, window=None):
             'in_yitzua': sx['in_yitzua'], 'in_darush': sx['in_darush'],
             'shared_with': sx.get('shared_with'), 'header': sx.get('header'),
             'hidden': group_after and sx['reason'] == 'after_schedule',
+            # a student was paired by a similar (not the same) spelling — worth a look
+            'verify': bool(sx.get('verify')),
         })
 
     # ── per tutor ──
@@ -319,6 +321,7 @@ def to_json(result, window=None):
                                 if sx['status'] == 'not_compared' and not sx['hidden']),
             'after_schedule': sum(1 for sx in sessions if sx['reason'] == 'after_schedule'),
             'open_lessons': sum(1 for sx in sessions if sx['status'] != 'match' and not sx['hidden']),
+            'verify': sum(1 for sx in sessions if sx['verify']),
         },
         'filled_until': result.accounting.get('filled_until'),
         'policy': dict(be.POLICY),

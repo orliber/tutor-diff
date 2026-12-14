@@ -200,6 +200,77 @@ class TestReport(Base):
         self.assertEqual(web_api.report_filename('2026-05-03', '2026-05-04'), 'דוח_פערים_03.05-04.05.xlsx')
 
 
+class TestExcelSaysExactlyWhatWasFound(Base):
+    """The file that is sent on. Read back with plain openpyxl — none of the engine's own
+    readers — every action in it is one the comparison found, and every action the
+    comparison found is in it: no line missing, no line extra, in both directions."""
+
+    LABELS = [('להוסיף את:', be.GAP_ADD), ('להסיר את:', be.GAP_REMOVE),
+              ('יש לסמן באדום:', be.GAP_MARK_RED), ('יש לסמן בירוק:', be.GAP_MARK_GREEN),
+              ('לא סומנה נוכחות:', be.GAP_UNMARKED), ('להזין למערכת:', be.GAP_NOT_IN_SYS)]
+
+    def actions(self, xlsx_bytes):
+        import re
+        from collections import Counter
+        out, bad = Counter(), []
+        for ws in load_workbook(io.BytesIO(xlsx_bytes)):
+            for row in ws.iter_rows():
+                for c in row:
+                    if not isinstance(c.value, str):
+                        continue
+                    if c.value.startswith('#') or c.value in ('None', 'nan') or 'Traceback' in c.value:
+                        bad.append((ws.title, c.coordinate, c.value))
+                    for line in c.value.split('\n'):
+                        for part in line.split(' | '):
+                            for label, kind in self.LABELS:
+                                at = part.find(label)
+                                if at < 0:
+                                    continue
+                                for name in part[at + len(label):].split(','):
+                                    name = re.sub(r'\([^)]*\)', '', name)
+                                    name = re.sub('יש לסמן|[\U0001F534\U0001F7E2\u2B1C\u26A0\uFE0F]', '', name).strip()
+                                    if name:
+                                        out[(kind, name)] += 1
+                                break
+        return out, bad
+
+    def check(self, darush, yitzua, name, lo=None, hi=None):
+        from collections import Counter
+        quiet(web_api.analyze, darush, yitzua, name, lo, hi)
+        result = web_api._last['result']
+        a, b = web_api._parse_iso(lo), web_api._parse_iso(hi)
+        want = Counter((d['type'], d['student']) for d in result.differences
+                       if not (a and b) or a <= d['date'] <= b)
+        got, bad = self.actions(quiet(web_api.report_xlsx, lo, hi))
+        self.assertEqual(bad, [])
+        self.assertEqual(want - got, Counter(), 'found by the comparison, missing from the Excel')
+        self.assertEqual(got - want, Counter(), 'in the Excel, not found by the comparison')
+        return want
+
+    def test_the_demo_report(self):
+        want = self.check(self.darush, self.yitzua, self.name)
+        self.assertGreater(sum(want.values()), 10)
+        self.assertEqual({k for k, _ in want} - {l[1] for l in self.LABELS}, set())
+
+    def test_a_report_narrowed_to_dates(self):
+        self.check(self.darush, self.yitzua, self.name, '2026-05-03', '2026-05-04')
+
+    def test_every_gap_type_and_awkward_names(self):
+        G, R = 'FF00FF00', 'FFFF0000'
+        darush = _darush([
+            ('10.05.2026', 'יניב כהן', [('T', '16:00'), ('S', "ג'ון סמית", G), ('S', 'דנה בן-דוד', G),
+                                       ('S', 'רון (לא נכנס למערכת)'), ('S', 'אלון בר', G),
+                                       ('S', 'בני גור', R), ('S', 'הדס זיו', G)]),
+            (None, 'קרן לוי', [('T', '17:00'), ('S', 'גדי חן', G)])])
+        yitzua = _schedule([
+            ('יום ראשון 10.05.2026', 'יניב - צורן', [('T', '16:00'), ('S', "ג'ון סמית", R), ('S', 'דנה בן-דוד', None),
+                                                     ('S', 'רון', G), ('S', 'אלון בר', G), ('S', 'בני גור', G),
+                                                     ('S', 'נועה כהן (אחות של דנה)', G)]),
+            (None, 'קרן - זום', [('T', '18:30'), ('S', 'דוד טל', G)])])
+        want = self.check(darush, yitzua, 'דרוש תיקון 10.05.2026.xlsx')
+        self.assertEqual({k for k, _ in want}, {l[1] for l in self.LABELS})
+
+
 class TestRoster(Base):
     def test_default_roster_is_the_one_in_build_excel(self):
         r = web_api.get_roster()

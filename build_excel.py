@@ -155,6 +155,18 @@ POLICY = {
     #            still a note)                                              (chosen)
     #   'drop' → the rule before 13.12.2026: the whole cell is discarded
     'first_name_branch_word': 'keep',
+    # Which lesson of the system a schedule lesson is compared with, when the two files
+    # do not write the same hour. NOT a client decision — a correction of the pairing
+    # (deep review, 14.12.2026). See DECISIONS.md.
+    #   'roster' → within the 30 minutes the tool always allowed, the lesson that shares
+    #              the students wins; the same hour with no student in common loses to a
+    #              neighbouring hour that has them                          (chosen)
+    #   'clock'  → the rule before: the same hour always, then the nearest hour
+    'pair_lessons': 'roster',
+    # Two names paired because they are spelled ALMOST alike ("הילה שגיא" / "הילי שגיא").
+    #   'verify' → the lesson says so ("כדאי לוודא") and is flagged `verify`   (chosen)
+    #   'silent' → as before: paired without a word
+    'similar_spelling': 'verify',
 }
 
 # Font for tutors row (must match the template file)
@@ -302,29 +314,58 @@ def clean_student_name(raw):
     return re.sub(r'\s+', ' ', result)
 
 
-def is_time_marker(val):
-    """Detect time-marker cells generically.
-    Strategy: any cell containing HH:MM is treated as a time marker,
-    provided it's short enough (≤25 chars) to not be a student name + note.
-    Real student names never contain HH:MM patterns.
-    Handles semicolons as time separators (e.g. '15;00' typed instead of '15:00').
+# Words that may stand BEFORE the hour in a time cell ("צורן- 17:00", "זום רופין 16:30",
+# "מתמטיקה 16:00"). Anything else before the hour is a name: "דנה לוי (16:30)" is a
+# student with a note, and about thirty such cells a month were read as time cells —
+# the student vanished and everyone below moved to a lesson that does not exist.
+_TIME_PREFIX_WORDS = ({w for l in KNOWN_LOCATIONS for w in l.split()}
+                      | {w for l in LOCATION_NORMALIZE for w in l.split()}
+                      | {w for k in SUBJECT_KEYWORDS for w in str(k).split()}
+                      | {'זום', 'שיעור', 'שעה', 'בשעה', 'קבוצה', 'קבוצת', 'השלמה', 'פרטי', 'פרטני',
+                         'כיתה', 'כיתות', 'תלמידי', 'עד', 'משעה', 'מ', 'ב', 'ה', 'ו',
+                         'נוסף', 'נוספת', 'תגבור', 'מרתון', 'בוחן', 'מבחן', 'הפסקה', 'חדש', 'חדשה'}
+                      | HEBREW_GRADES)
+
+def _float_time(val):
+    """16.3 / 16.15 / 16.45 — what Excel keeps when '16.30' is typed for 16:30.
+    (hour, minute) on the quarter hours, else None."""
+    if isinstance(val, bool) or not isinstance(val, float): return None
+    h = int(val); mm = round((val - h) * 100)
+    if 1 <= h <= 23 and mm in (15, 30, 45) and abs((val - h) * 100 - mm) < 1e-6:
+        return h, mm
+    return None
+
+def is_time_marker(val, marked=False):
+    """Is this cell the hour of a lesson?
+
+    A cell holding HH:MM is a time cell when the hour OPENS it — whatever follows, of any
+    length ("16:30-18:00 אנגלית קבוצה חדשה") — or when only branch / subject words stand
+    before it ("צורן- 17:00"). A name before the hour makes it a student with a note
+    ("דנה לוי (מגיעה ב-17:15)"). `marked`: the cell is coloured as attendance.
+    Semicolons, dots on the quarter hours and spaces around the colon are typing slips.
 
     Examples that match:
       14:30:00, 14:30 - 16:00, 14:30 אנגלית, 13:30- רופין,
       צורן- 17:00, 13:30 - שיעור השלמה, 15:00 קבוצה ב', 14:00 תלמידי ה-ו, 15;00
 
     Examples that don't match:
-      יהל בכורי, עמרי לבקוביץ (no HH:MM)"""
+      דנה לביא, אורי שגב (no HH:MM), דנה לוי (17:15)"""
     if isinstance(val, dt_time): return True
+    if isinstance(val, bool): return False
+    if _float_time(val): return True
     v = tidy(val).replace(';', ':')  # normalize semicolons (common typo)
     v = re.sub(r'(?<=\d) ?: ?(?=\d\d)', ':', v)     # '16 :00', '16: 00'
     if _dotted_time(v): return True
-    # Pure time formats
-    if re.match(r'^\d{1,2}:\d{2}(:\d{2})?(\s*[-–]\s*\d{1,2}:\d{2})?$', v): return True
-    # Any cell with HH:MM + short annotation (subject, location, note, anything)
-    if re.search(r'\d{1,2}:\d{2}', v) and len(v) <= 25:
-        return True
-    return False
+    m = re.search(r'\d{1,2}:\d{2}', v)
+    if not m: return False
+    before = re.findall(r'[א-ת]+|[A-Za-z]+', v[:m.start()])
+    if not before: return True            # the hour opens the cell
+    if len(v) > 25: return False
+    names = [w for w in before if w not in _TIME_PREFIX_WORDS]
+    if not names: return True
+    # one unknown word, not coloured: a label of some kind ("הפסקה 16:00") — as before.
+    # Two words or more are a full name; and a coloured cell is a student whatever it says.
+    return len(names) == 1 and not marked
 
 def _dotted_time(v):
     """'16.00' / '13,30' typed for 16:00 / 13:30. Only on the quarter hours, which no
@@ -338,6 +379,8 @@ def xtime(val):
     and '4:00' typed for 16:00 must not become a lesson of its own."""
     if isinstance(val, dt_time):
         h, mm = val.hour, val.minute
+    elif _float_time(val):
+        h, mm = _float_time(val)
     else:
         v = tidy(val)
         m = re.search(r'(\d{1,2}) ?[;:] ?(\d{2})', v) or _dotted_time(v)
@@ -436,31 +479,111 @@ def parse_date(s, year=None, anchor=None):
         return _safe_date(year or _inferred_year, month, day)
     return None
 
+def _name_core(n):
+    """A name as the matching sees it: no mark of any kind, no grade letter at the end."""
+    n = re.sub(r"[^א-תA-Za-z0-9\s]", '', tidy(n))   # no mark of any kind takes part
+    n = re.sub(r'\s+[חטיכזאבדה]\d*$', '', n.strip())
+    return re.sub(r'\s+', ' ', n).strip()
+
+def name_likeness(a, b):
+    """How surely two written names are one student: 2 — the same name (marks, spaces
+    and the order of the words aside); between 0 and 1 — spelled almost alike (the
+    SequenceMatcher ratio, never character-set overlap); 0 — not the same."""
+    ac, bc = _name_core(a), _name_core(b)
+    if not ac or not bc: return 0
+    if ac == bc: return 2
+    an, bn = ac.replace(' ', ''), bc.replace(' ', '')
+    if an == bn: return 2
+    aw, bw = ac.split(), bc.split()
+    if len(aw) >= 2 and sorted(aw) == sorted(bw): return 2       # 'לוי דנה' is 'דנה לוי'
+    ratio = difflib.SequenceMatcher(None, an, bn).ratio()
+    # Same first name → lower threshold (handles last-name typos)
+    return ratio if ratio >= (0.70 if aw[0] == bw[0] else 0.85) else 0
+
+def spelling_only(a, b):
+    """True when two names that were paired as 'spelled almost alike' differ in a way
+    that cannot be another person: the same first name, and surnames that differ only
+    by a vowel letter (י ו א ה), a doubled letter, or a word that one file left out
+    ("דנה לוי" / "דנה לוי כהן"). A different first name — "נועה" / "נועם",
+    "מיכל" / "מיכאל" — always can be another person: first names are not skeletons."""
+    aw, bw = _name_core(a).split(), _name_core(b).split()
+    if not aw or not bw or aw[0] != bw[0]:
+        return False
+    def bone(w):
+        return re.sub(r'(.)\1+', r'\1', re.sub(r'[יוהא]', '', w)) or w
+    ra, rb = [bone(w) for w in aw[1:]], [bone(w) for w in bw[1:]]
+    if ''.join(ra) == ''.join(rb):
+        return True
+    short, long_ = (ra, rb) if len(ra) <= len(rb) else (rb, ra)
+    return bool(short) and all(w in long_ for w in short)
+
 def names_match(a, b):
     """Fuzzy name matching. Uses SequenceMatcher — never character-set overlap."""
-    def clean(n):
-        n = re.sub(r"[^א-תA-Za-z0-9\s]", '', tidy(n))   # no mark of any kind takes part
-        n = re.sub(r'\s+[חטיכזאבדה]\d*$', '', n.strip())
-        return re.sub(r'\s+', ' ', n).strip()
-    ac, bc = clean(a), clean(b)
-    if not ac or not bc: return False
-    if ac == bc: return True
-    an, bn = ac.replace(' ', ''), bc.replace(' ', '')
-    if an == bn: return True
-    aw, bw = ac.split(), bc.split()
-    if len(aw) >= 2 and sorted(aw) == sorted(bw): return True     # 'לוי דנה' is 'דנה לוי'
-    # Same first name → lower threshold (handles last-name typos)
-    if aw and bw and aw[0] == bw[0]:
-        return difflib.SequenceMatcher(None, an, bn).ratio() >= 0.70
-    return difflib.SequenceMatcher(None, an, bn).ratio() >= 0.85
+    return name_likeness(a, b) > 0
 
-def tutor_canon(raw):
-    """Extract canonical first name from raw tutor+location string."""
-    m = re.search(r'מחליפ[הת]?\s+את\s+([א-ת]+)', str(raw))
+def pair_names(y_names, d_names):
+    """Pair the students of a schedule lesson with those of the system's lesson.
+    Returns [(schedule name, system name, how)], how in 'exact' / 'fuzzy' / 'first_name'.
+
+    In this order, so that the answer never depends on the order of the rows:
+      1. the same name — before anything else: "נועה כהן" is paired with "נועה כהן"
+         even when "נועה כץ" is listed first;
+      2. names spelled almost alike — the closest pair first, not the first found;
+      3. a first name alone ("נועה"), or with the initial of the surname ("נועה ב"),
+         against the ONE remaining full name it can be. With two candidates nobody is
+         paired — guessing here used to print "להסיר" for a student who was present."""
+    y_left, d_left, out = list(y_names), list(d_names), []
+    def take(yn, dn, how):
+        y_left.remove(yn); d_left.remove(dn); out.append((yn, dn, how))
+    for yn in list(y_left):                                              # 1
+        same = [dn for dn in d_left if norm(dn) == norm(yn)]
+        if same: take(yn, same[0], 'exact')
+    for yn in list(y_left):
+        same = [dn for dn in d_left if name_likeness(yn, dn) == 2]
+        if same: take(yn, same[0], 'exact')
+    scored = []                                                          # 2
+    for i, yn in enumerate(y_left):
+        y_one = len(_name_core(yn).split()) == 1
+        for j, dn in enumerate(d_left):
+            if y_one and len(_name_core(dn).split()) > 1:
+                continue                         # a lone first name is step 3's business
+            like = name_likeness(yn, dn)
+            if like: scored.append((-like, i, j, yn, dn))
+    for _, _, _, yn, dn in sorted(scored):
+        if yn in y_left and dn in d_left: take(yn, dn, 'fuzzy')
+    for yn in list(y_left):                                              # 3
+        w = tidy(yn).split()
+        if len(w) == 1:
+            c = [dn for dn in d_left if dn.split() and dn.split()[0] == yn]
+        elif len(w) == 2 and len(w[1].strip(".'")) == 1:
+            c = [dn for dn in d_left if len(dn.split()) > 1 and dn.split()[0] == w[0]
+                 and dn.split()[1].startswith(w[1].strip(".'"))]
+        else:
+            continue
+        if len(c) == 1: take(yn, c[0], 'first_name')
+    order = {yn: i for i, yn in enumerate(y_names)}
+    return sorted(out, key=lambda t: order[t[0]])
+
+_SUBSTITUTE_RE = re.compile(r'מחלי[פף][הת]?\s+את\s+([א-ת]+(?:-[א-ת]+)?)')
+
+def _header_text(raw):
+    """A column header with hidden marks removed and a line break read as a dash."""
+    return tidy(re.sub(r'[\r\n]+', ' - ', str(raw)))
+
+def tutor_canon(raw, known_firsts=()):
+    """Extract canonical first name from raw tutor+location string.
+    "X מחליף/מחליפה את Y" is Y's column. Headers are usually written glued
+    ("עמית-מתן"), so a dash ends the name — unless the hyphenated word is itself a
+    tutor we know ("לי-אור")."""
+    s = _header_text(raw)
+    m = _SUBSTITUTE_RE.search(s)
     if m: return m.group(1)
-    first = re.split(r'[-–\n]', str(raw))[0].strip()
-    first = re.sub(r'\s+ו[א-ת]+.*', '', first).strip()
-    return first.split()[0] if first.split() else first
+    if not s.split(): return ''
+    parts = s.split()[0].split('-')
+    for n in range(len(parts), 1, -1):
+        if '-'.join(parts[:n]) in known_firsts:
+            return '-'.join(parts[:n])
+    return parts[0]
 
 def header_tutor_names(raw, known_firsts=()):
     """The tutors a schedule column header names, as first names, in header order.
@@ -469,17 +592,19 @@ def header_tutor_names(raw, known_firsts=()):
       'עמית ואביבית - צור יצחק'    → ['עמית', 'אביבית']   (a column shared by two tutors)
       'ניצן וענבר צור יצחק'        → ['ניצן', 'ענבר']
       'דנה מחליפה את יניב - צורן'  → ['יניב']             (as tutor_canon always did)
+      'דן מחליף את יניב - צורן'    → ['יניב']
 
     A second name counts only when it is a tutor we know (in דרוש תיקון or on the
     roster): "עמית ותיקים" is one tutor and a note, not two tutors."""
-    first = tutor_canon(raw)
+    first = tutor_canon(raw, known_firsts)
     if not first:
         return []
     names = [first]
-    if re.search(r'מחליפ[הת]?\s+את', str(raw)):
+    s = _header_text(raw)
+    if _SUBSTITUTE_RE.search(s):
         return names
-    head = re.split(r'[-–\n]', str(raw))[0].split()
-    for w in head[1:]:
+    head = re.split(r'-', s[len(first):] if s.startswith(first) else s)[0].split()
+    for w in head:
         if len(w) > 2 and w.startswith('ו') and w[1:] in known_firsts and w[1:] not in names:
             names.append(w[1:])
         else:
@@ -547,6 +672,11 @@ def name_from_long_cell(raw):
 
 def stray_tail(st):
     """The end of the notice about a cell that was not read as a student."""
+    if st.get('number'):
+        return ('מספר בשורת תלמידים. אם זו שעת שיעור, יש לכתוב אותה עם נקודתיים '
+                f"({int(st['value']):02d}:00); השמות שמתחתיו נקראו כחלק מהשיעור שמעליו.")
+    if st.get('formula'):
+        return 'נוסחה שלא ניתן לקרוא כשעה או כשם. לא נכללה בהשוואה — יש לבדוק ידנית.'
     if st.get('marked'):
         return ('התא מסומן בצבע של נוכחות, אך לא נמצא בו שם תלמיד. '
                 'לא נכלל בהשוואה — יש לבדוק ידנית.')
@@ -593,13 +723,37 @@ def parse_column(ws, col, start_row, first_time='', first_subject=None, strip_sy
     block = None      # the open no-time block, if we are in one
     group = None      # the open gap group, if we are in one
     last_row = None   # row of the previous non-empty cell
+    raws = {}         # (id of the lesson's dict, name) → the cell text the name came from
 
-    def put(name, value, row):
+    def initial_after(raw, name):
+        """The single letter written right after the name ('נועה ב' → 'ב')."""
+        words, nw = re.findall(r'[א-ת]+', tidy(raw)), name.split()
+        if words[:len(nw)] == nw and len(words) > len(nw) and len(words[len(nw)]) == 1:
+            return words[len(nw)]
+        return ''
+
+    def keep_apart(students, name, raw):
+        """Two cells of one lesson that clean to the same name ('נועה ב', 'נועה ד' — the
+        letter was taken for a grade) are two students: the second used to overwrite
+        the first, colour included. Returns the name to store the new cell under."""
+        old_raw = raws.get((id(students), name))
+        if name in students and old_raw is not None and tidy(old_raw) != tidy(raw):
+            a, b = initial_after(old_raw, name), initial_after(raw, name)
+            if a and b and a != b:
+                renamed = {(f'{name} {a}' if k == name else k): v for k, v in students.items()}
+                students.clear(); students.update(renamed)
+                raws[(id(students), f'{name} {a}')] = old_raw
+                name = f'{name} {b}'
+        raws[(id(students), name)] = raw
+        return name
+
+    def put(name, value, row, raw=None):
         nonlocal block, group
         if not current_t:
             if block is None:
                 block = {'students': {}, 'kind': 'head', 'hint': '', 'row': row, 'subject': current_s}
                 blocks.append(block)
+            if raw is not None: name = keep_apart(block['students'], name, raw)
             block['students'][name] = value
             return
         if current_t not in slots:
@@ -608,6 +762,7 @@ def parse_column(ws, col, start_row, first_time='', first_subject=None, strip_sy
               and slots[current_t]['students']):
             group = {'time': current_t, 'names': []}
             gap_groups.append(group)
+        if raw is not None: name = keep_apart(slots[current_t]['students'], name, raw)
         if group is not None and name not in group['names']:
             group['names'].append(name)
         slots[current_t]['students'][name] = value
@@ -619,7 +774,8 @@ def parse_column(ws, col, start_row, first_time='', first_subject=None, strip_sy
         vs = str(val).strip()
         if not vs: continue
         try:
-            if is_time_marker(val):
+            marked = cell_attendance(cell) in ('הגיע', 'לא הגיע')
+            if is_time_marker(val, marked):
                 t = xtime(val)
                 if t:
                     current_t = t
@@ -636,6 +792,21 @@ def parse_column(ws, col, start_row, first_time='', first_subject=None, strip_sy
                 block = {'students': {}, 'kind': 'badtime', 'hint': hint, 'row': row,
                          'subject': current_s}
                 blocks.append(block)
+                continue
+            # A bare number that can be an hour ("16"), or a formula that is not a count
+            # ("=A4+TIME(1,30,0)"), in a student row: nobody can tell what was meant, so
+            # the lessons stay as they are — but the cell is reported, because if it IS
+            # the hour of the next lesson, the names under it were read into this one.
+            if isinstance(val, bool):
+                continue
+            num = (val if isinstance(val, (int, float))
+                   else int(vs) if re.fullmatch(r'\d{1,2}', vs) else None)
+            if num is not None and num == int(num) and 8 <= int(num) <= 23:
+                stray.append({'cell': cell.coordinate, 'value': str(int(num)), 'number': True})
+                continue
+            if vs.startswith('=') and not re.match(r'(?i)=\s*(count|sum|rows|subtotal|average|max|min)', vs):
+                stray.append({'cell': cell.coordinate, 'formula': True,
+                              'value': vs if len(vs) <= 40 else vs[:40] + '…'})
                 continue
             # "לא נכנס/ה למערכת" / "לא הצלחתי להכניס" etc. — checked BEFORE the
             # length gate below: a real name plus this note easily runs past 50
@@ -661,7 +832,6 @@ def parse_column(ws, col, start_row, first_time='', first_subject=None, strip_sy
                     put(extracted, cell_attendance(cell) if strip_sys_note else 'לא מתעדכן', row)
                 continue
             struck = bool(cell.font and getattr(cell.font, 'strike', False))
-            marked = cell_attendance(cell) in ('הגיע', 'לא הגיע')
             if len(vs) > 50:
                 # A long cell is a note — unless the tutor coloured it as attendance:
                 # then it is a student with a note after the name, and dropping it
@@ -685,7 +855,7 @@ def parse_column(ws, col, start_row, first_time='', first_subject=None, strip_sy
                     stray.append({'cell': cell.coordinate, 'marked': True,
                                   'value': vs if len(vs) <= 40 else vs[:40] + '…'})
                 continue
-            put(name, cell_attendance(cell), row)
+            put(name, cell_attendance(cell), row, vs)
         finally:
             last_row = row
     return {'slots': slots, 'blocks': blocks, 'gap_groups': gap_groups, 'bad_times': bad_times,
@@ -1007,6 +1177,12 @@ def session_explain(sx):
                     'יש להסיר אותו מהמערכת.')
         return 'השיעור רשום בדרוש תיקון ואינו מופיע בשיבוץ. אם לא התקיים, יש להסיר אותו מהמערכת.'
     if status != 'not_compared':
+        if sx.get('verify'):
+            pairs = [f"{x['name']} ↔ {x['darush_name']}" for x in sx.get('students', [])
+                     if x.get('name_match') == 'fuzzy'
+                     and not spelling_only(x['name'], x['darush_name'])]
+            return (f"הותאם לפי איות דומה: {', '.join(pairs)}. כדאי לוודא שזה אותו תלמיד; "
+                    f"אם לא, צריך להוסיף את האחד ולהסיר את השני.")
         return ''
     if reason == 'cancelled':
         return (f'לפי כותרת העמודה בשיבוץ ("{header}") השיעור בוטל, אבל הוא עדיין רשום '
@@ -1106,18 +1282,7 @@ def _name_hits(y_names, d_names):
     """How many of y_names are the same student as one of d_names (each used once) —
     the same rules the roster comparison uses: names_match, then a lone first name
     against the only full name that starts with it."""
-    used, hits = set(), 0
-    for yn in y_names:
-        for dn in d_names:
-            if dn not in used and names_match(yn, dn):
-                used.add(dn); hits += 1
-                break
-        else:
-            if len(yn.split()) == 1:
-                c = [dn for dn in d_names if dn not in used and dn.split() and dn.split()[0] == yn]
-                if len(c) == 1:
-                    used.add(c[0]); hits += 1
-    return hits
+    return len(pair_names(list(y_names), list(d_names)))
 
 
 def compare(wb1, wb2, date_range=None):
@@ -1191,7 +1356,13 @@ def compare(wb1, wb2, date_range=None):
         all_darush_dates.append(date_obj)
         for col in range(sc, ec):
             tv = ws1.cell(2, col).value
-            if not tv: continue
+            if not tv or not norm(tv):
+                if any(is_time_marker(ws1.cell(r, col).value) for r in range(4, ws1.max_row + 1)
+                       if ws1.cell(r, col).value is not None):
+                    notice('data', f"דרוש תיקון: עמודה {get_column_letter(col)} בתאריך "
+                                   f"{date_obj.strftime('%d.%m.%Y')} ללא שם מתרגל בכותרת, ויש בה "
+                                   f"שיעורים — הם לא נבדקו.")
+                continue
             tf = norm(tv)
             # A cell containing only whitespace (e.g. "   ") is truthy and passes the
             # `not tv` check above, but norm() collapses it down to '' — tf.split()[0]
@@ -1329,17 +1500,35 @@ def compare(wb1, wb2, date_range=None):
             # all, which filed that day's columns under the PREVIOUS day.
             if is_day_header(v):
                 day_cols[c] = v
+            elif v is not None and (str(v).strip().startswith('=') or re.search(r'\d', str(v))):
+                # a formula, or a number that is not a date: still the start of a day,
+                # only one we cannot read — it must not be filed under the day before
+                day_cols[c] = v
+        merged_hdr = {}      # a header merged over several columns heads each of them
+        for mr in ws.merged_cells.ranges:
+            if mr.min_row <= 2 <= mr.max_row and mr.max_col > mr.min_col:
+                for c in range(mr.min_col + 1, mr.max_col + 1):
+                    merged_hdr[c] = ws.cell(mr.min_row, mr.min_col).value
         day_dates = {c: parse_date(v, year, anchor) for c, v in day_cols.items()}
         bad_headers = {c for c, d in day_dates.items() if d is None}
         yitzua_sheet_dates.update(d for d in day_dates.values() if d)
         for col in range(1, ws.max_column + 1):
-            raw = str(ws.cell(2, col).value or '').strip()
-            if not raw: continue
+            raw = str(ws.cell(2, col).value or merged_hdr.get(col) or '').strip()
+            hc = max((c for c in day_cols if c <= col), default=None)
+            date_obj = day_dates.get(hc)
+            if not raw:
+                if date_obj and in_window(date_obj) and any(
+                        ws.cell(r, col).value is not None
+                        and (is_time_marker(ws.cell(r, col).value)
+                             or cell_attendance(ws.cell(r, col)) in ('הגיע', 'לא הגיע'))
+                        for r in range(3, ws.max_row + 1)):
+                    notice('data', f"ייצוא שיטס: בגיליון '{sn}' עמודה {get_column_letter(col)} בתאריך "
+                                   f"{date_obj.strftime('%d.%m.%Y')} ללא שם מתרגל בכותרת, ויש בה "
+                                   f"שיעורים או נוכחות מסומנת — היא לא נבדקה.")
+                continue
             names = header_tutor_names(raw, known_firsts)
             if not names or names[0] in IGNORED_COLUMN_HEADERS: continue
             loc = extract_location(raw)
-            hc = max((c for c in day_cols if c <= col), default=None)
-            date_obj = day_dates.get(hc)
             dl = str(day_cols[hc]).strip() if hc else ''
             if not date_obj:
                 if hc in bad_headers:
@@ -1395,6 +1584,17 @@ def compare(wb1, wb2, date_range=None):
     # one such column would make every other column of that future day look "empty on a
     # day that has passed". Only when nothing at all is marked do names decide.
     filled = marked_dates or [d for d in named_dates if in_window(d)]
+    # With no period given, the window is only what דרוש תיקון happens to hold. Schedule
+    # lessons of the same month just outside it are not compared — say so.
+    if not (date_range and date_range[0] and date_range[1]) and win_lo is not None:
+        months = {(d.year, d.month) for d in all_darush_dates}
+        near = sorted({d for d in named_dates if not in_window(d) and (d.year, d.month) in months})
+        if near:
+            shown = ', '.join(d.strftime('%d.%m.%Y') for d in near[:6]) + (' ועוד' if len(near) > 6 else '')
+            notice('data', f"בשיבוץ יש שיעורים גם בתאריכים שמחוץ לתקופה שנבדקה "
+                           f"({win_lo.strftime('%d.%m.%Y')}–{win_hi.strftime('%d.%m.%Y')}): {shown}. "
+                           f"הם לא נבדקו. התקופה נקבעת לפי התאריכים שבדרוש תיקון; כדי לבדוק גם "
+                           f"אותם יש לבחור טווח תאריכים.", level='info')
     filled_until = max(filled) if filled else None
 
     def other_tutors(lesson_canon, col):
@@ -1415,7 +1615,7 @@ def compare(wb1, wb2, date_range=None):
               'students': dict(students), 'subject': tutor_subject(c, subject_lbl),
               'location': col['loc'], 'ambiguous': canon is None, 'header': col['raw'],
               'shared_with': other_tutors(c, col), 'rkey': None, 'how': None,
-              'time_missing': False}
+              'time_missing': False, 'own_subject': bool(subject_lbl)}
         sy.update(extra)
         return sy
 
@@ -1470,7 +1670,7 @@ def compare(wb1, wb2, date_range=None):
 
     def ledger(status, date, canon, tutor, time, subject, location, students,
                match=None, darush_time=None, reason=None, side=None, header=None,
-               shared_with=None):
+               shared_with=None, verify=False):
         """side: for 'ignored' / 'not_compared' — which file the lesson was read from."""
         if status == 'ignored' and reason is None:
             reason = side
@@ -1481,7 +1681,7 @@ def compare(wb1, wb2, date_range=None):
                          'location': location, 'match': match, 'reason': reason,
                          'in_yitzua': in_y, 'in_darush': in_d, 'header': header,
                          'shared_with': shared_with, 'filled_until': filled_until,
-                         'students': students})
+                         'verify': verify, 'students': students})
         return sessions[-1]
 
     def roster_one_side(sts, side):
@@ -1493,11 +1693,43 @@ def compare(wb1, wb2, date_range=None):
                  'name_match': None, 'gap': None}
                 for n, a in sts.items() if not is_junk(n)]
 
-    for sy in yitzua:
-        key = (sy['date'], sy['canon'], sy['time'])
-        if not sy['ambiguous'] and key in darush:
+    # A schedule lesson and a system lesson of the same tutor and day are one lesson when
+    # they are at the same hour — or, within the 30 minutes always allowed, when they
+    # hold the same students. Claimed in this order:
+    #   0  the same hour, with at least one student in common
+    #   1  up to 30 minutes apart, sharing at least half of the smaller roster
+    #   2  the same hour, nothing in common
+    # so that "16:30 [A]" written at 16:00 in the schedule is not compared with the
+    # system's 16:30 lesson of other students (four false "להסיר"), and the closer clock
+    # never beats the right students. Lessons near in time with nothing in common are
+    # left to Pass 2, after the names without a time have had their say.
+    claims = []
+    for i, sy in enumerate(yitzua):
+        if sy['ambiguous']:
+            continue
+        sy_min = _time_to_min(sy['time'])
+        mine = [n for n in sy['students'] if not is_junk(n)]
+        for key in darush:
+            if key[0] != sy['date'] or key[1] != sy['canon']:
+                continue
+            exact = key[2] == sy['time']
+            apart = 0 if exact else abs(_time_to_min(key[2]) - sy_min) if sy_min >= 0 else 9999
+            if not exact and (apart > 30 or POLICY['pair_lessons'] != 'roster'):
+                continue
+            theirs = [n for n in darush[key] if not is_junk(n)]
+            hits = _name_hits(mine, theirs)
+            if exact:
+                tier = 0 if hits else 2
+            elif hits and hits * 2 >= min(len(mine), len(theirs)):
+                tier = 1
+            else:
+                continue
+            claims.append((tier, -hits, apart, i, key))
+    for tier, _, _, i, key in sorted(claims, key=lambda c: (c[0], c[1], c[2], c[3], c[4][2])):
+        sy = yitzua[i]
+        if sy['rkey'] is None and key not in processed_darush_keys:
             processed_darush_keys.add(key)
-            sy['rkey'], sy['how'] = key, 'exact'
+            sy['rkey'], sy['how'] = key, 'exact' if key[2] == sy['time'] else 'fuzzy_time'
 
     # ── Pass 1b: students with no usable time above them ──
     unplaced_days = set()     # (date, canon): names with no time that fit no lesson
@@ -1511,7 +1743,7 @@ def compare(wb1, wb2, date_range=None):
 
     for col in columns:
         pc = col['pc']
-        real_tutor = any(c in known_canons for c in col['cands'])
+        real_tutor = any(c in known_canons or first_of(c) in FORMER_TUTORS for c in col['cands'])
         for bt in pc['bad_times']:
             notice('data', f"ייצוא שיטס: בעמודה של {col_tutor(col)} בתאריך "
                            f"{col['date'].strftime('%d.%m.%Y')} ({where(col, bt['cell'])}) כתוב המספר "
@@ -1528,7 +1760,11 @@ def compare(wb1, wb2, date_range=None):
             # Names above the first time marker only matter in a column that clearly
             # belongs to a real tutor (otherwise every free-text side column would
             # produce a lesson).
-            if not sts or not real_tutor:
+            # A column under a name nobody knows still counts when it looks like a lesson:
+            # two names or more, or a cell coloured as attendance. (A new tutor's column
+            # with no time cell used to vanish without a trace.)
+            if not sts or not (real_tutor or len(sts) >= 2
+                               or any(a in ('הגיע', 'לא הגיע') for a in sts.values())):
                 continue
             names_s = ', '.join(sts)
             head = (f"ייצוא שיטס: בעמודה של {col_tutor(col)} בתאריך "
@@ -1714,6 +1950,9 @@ def compare(wb1, wb2, date_range=None):
         tutor_disp = tutor_full_map.get(key[1], sy['tutor'])
         d_sts = darush[key]
         y_sts = sy['students']
+        # the subject is sometimes written only in דרוש תיקון ("16:00 אנגלית")
+        if not sy['own_subject'] and darush_subject.get(key):
+            sy['subject'] = tutor_subject(key[1], darush_subject[key])
 
         # When the lesson was paired by the ±30 min tolerance, the two files disagree on
         # the hour. Keep דרוש תיקון's hour on every gap so the report can say so, rather
@@ -1737,6 +1976,10 @@ def compare(wb1, wb2, date_range=None):
         def attendance_gap(yn, dn):
             """A student who is in BOTH files can still be a gap, on attendance alone."""
             y_att, d_att = y_sts[yn], d_sts.get(dn)
+            if d_att == 'לא מתעדכן':
+                # the system's own note says the student could not be entered — that
+                # holds whether or not the schedule lists the student
+                return add_diff(GAP_NOT_IN_SYS, dn)
             if y_att == 'לא הגיע' and d_att == 'הגיע':
                 # Student absent in yitzua but marked present in darush → needs correction
                 return add_diff(GAP_MARK_RED, dn)
@@ -1758,30 +2001,13 @@ def compare(wb1, wb2, date_range=None):
                                'attendance': y_sts[yn], 'darush_attendance': d_sts.get(dn),
                                'name_match': how, 'gap': gap})
 
+        # Who is who: pair_names() — the same name first, then the closest spelling,
+        # then a lone first name against the only full name it can be (a business
+        # decision: with two candidates nobody is paired, and both sides are reported).
         md, my = set(), set()
-        for yn in y_sts:
-            for dn in d_sts:
-                if dn in md: continue
-                if names_match(yn, dn):
-                    md.add(dn); my.add(yn)
-                    paired(yn, dn, 'exact' if norm(yn) == norm(dn) else 'fuzzy')
-                    break
-        # Targeted fallback (business decision): a yitzua student named by first name
-        # only (e.g. "דנה") vs a full name in darush ("דנה לוי") never clears
-        # names_match's 0.70 same-first-word threshold (ratio ~0.67 for this pair), so
-        # without this it's reported as two separate diffs. Only apply when the yitzua
-        # name is a single word AND exactly one remaining darush candidate in THIS slot
-        # starts with that word — if zero or 2+ candidates qualify, stay unmatched (the
-        # safe default: reported as separate 'להוסיף'/'להסיר'). Runs only AFTER the
-        # exact/fuzzy pass above so it never preempts a better match.
-        for yn in y_sts:
-            if yn in my: continue
-            if len(yn.split()) != 1: continue
-            cands = [dn for dn in d_sts if dn not in md and dn.split() and dn.split()[0] == yn]
-            if len(cands) == 1:
-                dn = cands[0]
-                md.add(dn); my.add(yn)
-                paired(yn, dn, 'first_name')
+        for yn, dn, how in pair_names(list(y_sts), list(d_sts)):
+            md.add(dn); my.add(yn)
+            paired(yn, dn, how)
         for yn in y_sts:
             if yn not in my and not is_junk(yn):
                 gap = add_diff(GAP_ADD, yn, y_sts[yn])
@@ -1797,7 +2023,10 @@ def compare(wb1, wb2, date_range=None):
         ledger('gaps' if len(differences) > n_before else 'match',
                sy['date'], key[1], tutor_disp, sy['time'], sy['subject'], sy['location'],
                roster, match=sy['how'], darush_time=darush_time, header=sy['header'],
-               shared_with=sy['shared_with'])
+               shared_with=sy['shared_with'],
+               verify=POLICY['similar_spelling'] == 'verify'
+                      and any(x['name_match'] == 'fuzzy'
+                              and not spelling_only(x['name'], x['darush_name']) for x in roster))
 
     # ── What each tutor's columns looked like on each day ──
     col_days = {}    # (date, canon) → {'live', 'loc', 'cancel' (the header text) , 'header'}
@@ -2081,6 +2310,30 @@ def compare(wb1, wb2, date_range=None):
         'window': ([win_lo.strftime('%Y-%m-%d'), win_hi.strftime('%Y-%m-%d')]
                    if win_lo is not None else None),
     }
+    # ── Names paired by a similar spelling that could be another person ──
+    # One line per pair of names, not per lesson: the same two spellings come back every
+    # week, and the reader settles the question once.
+    pairs = {}
+    for sx in sessions:
+        if not sx.get('verify'):
+            continue
+        for st in sx['students']:
+            if st.get('name_match') == 'fuzzy' and not spelling_only(st['name'], st['darush_name']):
+                p_ = pairs.setdefault((st['name'], st['darush_name']), {'tutors': [], 'lessons': 0})
+                p_['lessons'] += 1
+                if sx['tutor'] not in p_['tutors']:
+                    p_['tutors'].append(sx['tutor'])
+    if pairs:
+        listed = '; '.join(f"{a} ↔ {b} ({', '.join(v['tutors'])}, "
+                           f"{'שיעור אחד' if v['lessons'] == 1 else str(v['lessons']) + ' שיעורים'})"
+                           for (a, b), v in sorted(pairs.items()))
+        notice('similar_names',
+               f"שמות שהותאמו לפי איות דומה (בשיבוץ ↔ בדרוש תיקון) — כדאי לוודא שזה אותו תלמיד: "
+               f"{listed}. אם אלה שני תלמידים שונים, צריך להוסיף את האחד ולהסיר את השני.",
+               level='info')
+        notices[-1]['pairs'] = [{'name': a, 'darush_name': b, 'tutors': v['tutors'],
+                                 'lessons': v['lessons']} for (a, b), v in sorted(pairs.items())]
+
     accounting['balanced'] = (
         accounting['darush_lessons'] == in_both + by_status['only_darush'] + nc_d + ign_d
         and accounting['yitzua_lessons'] == in_both + by_status['only_yitzua'] + nc_y + ign_y
