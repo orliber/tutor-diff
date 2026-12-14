@@ -14,7 +14,7 @@
    each screen does one job on a calm, warm page. Colour is kept for state: add, remove, attendance. */
 :root {
   --paper: #FAF7F3;   --rail: #F3EEE7;    --surface: #FFFFFF;  --surface-2: #F7F3EE;
-  --ink: #262019;     --ink-2: #5A5148;   --muted: #8A8076;
+  --ink: #262019;     --ink-2: #5A5148;   --muted: #6F665D;
   --line: #E9E2D9;    --line-strong: #D8CFC3;
   --accent: #BF5B3F;  --accent-ink: #FFFFFF; --accent-soft: #F8E9E3;
   --add: #2E7D55;     --add-bg: #E6F4EC;
@@ -116,7 +116,7 @@ h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; }
 .head .actions { margin-inline-start: auto; display: flex; gap: 8px; flex-wrap: wrap; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 20px 22px; }
 .card > h2 { font-size: 18px; font-weight: 600; margin-bottom: 14px; }
-.stack { display: grid; gap: 18px; }
+.stack { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
 .muted { color: var(--muted); }
 .empty { text-align: center; color: var(--muted); padding: 44px 20px; border: 1px dashed var(--line-strong); border-radius: var(--r); }
 .empty b { display: block; color: var(--ink); font: 600 18px var(--font-display); margin-bottom: 4px; }
@@ -207,12 +207,14 @@ label.check input { width: 16px; height: 16px; accent-color: var(--accent); }
 .progress { display: flex; align-items: center; gap: 12px; flex: 1 1 260px; }
 .progress .track { flex: 1; height: 6px; background: var(--line); border-radius: 99px; overflow: hidden; }
 .progress .track i { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width .25s; }
-.lessons { display: grid; gap: 12px; }
-.lesson { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px 20px; display: grid; gap: 12px; }
-.lesson.done { opacity: .55; }
+.lessons { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.lesson { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px 20px; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.lesson.done { background: var(--surface-2); }
+.lesson.done .acts-list, .lesson.done .explain, .lesson.done .l-note { opacity: .7; }
+.st, .l-who, .explain, .l-note, .fname, .attention p { overflow-wrap: anywhere; }
 .l-top { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; }
 .l-when { font: 600 19px/1.2 var(--font-display); min-width: 54px; }
-.day { display: grid; gap: 10px; }
+.day { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
 .day-head { display: flex; align-items: center; gap: 10px; font: 600 16px var(--font-body); color: var(--ink); margin: 4px 2px 0; }
 .day-head .num { color: var(--ink-2); font-weight: 500; }
 .day-head span:last-child { color: var(--muted); font-weight: 400; font-size: 14.5px; flex: 1; display: flex; align-items: center; gap: 12px; }
@@ -312,6 +314,25 @@ textarea.msg { width: 100%; min-height: 220px; border: 1px solid var(--line-stro
 .busy div { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 22px 34px; font-weight: 700; box-shadow: var(--shadow); text-align: center; }
 .busy small { display: block; font-weight: 400; color: var(--muted); margin-top: 4px; }
 
+.btn.danger { border-color: var(--remove, #B3402E); background: var(--remove, #B3402E); color: #fff; }
+.similar { padding: 16px 20px; display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.similar h2 { font-size: 17px; margin: 0; }
+.similar p { margin: 0; }
+.similar ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.similar li { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--line); }
+.similar .pair-names { flex: 1 1 260px; overflow-wrap: anywhere; }
+.similar .pair-names small { color: var(--muted); margin-inline: 4px 2px; font-size: 12.5px; }
+.engine-down { color: var(--remove, #B3402E); font-weight: 600; }
+.btn, .tile, .nav a, summary { min-height: 36px; }
+@media print {
+  /* the list on paper: no rail, no controls, every card whole */
+  .rail, .filters, .toast, .busy, .head .btn, .lesson .btn, .lesson button, #error, .tiles, .later button { display: none !important; }
+  .shell { display: block; }
+  .stage { padding: 0; }
+  body { background: #fff; }
+  .lesson, .card { break-inside: avoid; box-shadow: none; border-color: #999; }
+  .day > h2 { break-after: avoid; }
+}
 @media (max-width: 860px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
   .rail { position: static; height: auto; flex-direction: row; align-items: center; gap: 12px; padding: 10px 16px; border-inline-end: 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
@@ -368,7 +389,7 @@ textarea.msg { width: 100%; min-height: 220px; border: 1px solid var(--line-stro
 <dialog id="dlg-msg" aria-labelledby="dlg-msg-title">
   <div class="dlg-head"><h2 id="dlg-msg-title">הודעה למתרגל</h2><button class="btn quiet small" type="button" data-close>סגירה</button></div>
   <div class="dlg-body"><textarea class="msg" id="msg-text" dir="rtl" aria-label="נוסח ההודעה"></textarea></div>
-  <div class="dlg-foot"><button class="btn primary" type="button" id="msg-copy">העתקה</button></div>
+  <div class="dlg-foot"><button class="btn" type="button" id="msg-wa" title="פותח את וואטסאפ עם ההודעה; את איש הקשר בוחרים שם">שליחה בוואטסאפ</button><button class="btn primary" type="button" id="msg-copy">העתקה</button></div>
 </dialog>
 <div class="dropveil" id="dropveil" hidden><div>שחררו את הקבצים כאן</div></div>
 <div class="busy" id="busy" hidden><div><span>משווה את הקבצים…</span><small>זה לוקח כמה שניות</small></div></div>
@@ -398,7 +419,8 @@ const STATUS = {
   later:        { label: "אחרי סוף השיבוץ",      legend: "אחרי סוף השיבוץ",    cls: "later" },   // not_compared / after_schedule
 };
 const NOTICE_KIND = { former_tutor: "מתרגל שעזב", unknown_tutor: "מתרגל לא מוכר", data: "קובץ", absent_tutors: "לידיעה", accounting: "מאזן",
-  same_first_name: "שם פרטי זהה", shared_column: "עמודה משותפת", after_schedule: "לידיעה", coverage: "כיסוי" };
+  same_first_name: "שם פרטי זהה", shared_column: "עמודה משותפת", after_schedule: "לידיעה", coverage: "כיסוי", similar_names: "שמות דומים" };
+const SAME_KEY = "td:same-student";     // pairs of spellings the user confirmed are one student
 // why a lesson was not compared, as a part of a sentence ("3 …")
 const REASON = { after_schedule: "בתאריכים שהשיבוץ עוד לא מכסה", empty: "בעמודה ריקה בשיבוץ", no_sheet: "בתאריך שאין לו עמודה בשיבוץ",
   timeless: "בלי שעת שיעור בשיבוץ", ambiguous: "של מתרגלים עם אותו שם פרטי", cancelled: "שבוטלו לפי השיבוץ" };
@@ -421,6 +443,8 @@ const S = {
   engine: "loading", route: "home",
   files: { darush: null, yitzua: null },           // {name, bytes, checked}
   useRange: false, from: "", to: "",
+  roster: null,                                    // the roster in force (the engine's), not the one frozen in a saved report
+  busy: false,
   f: { subject: "all", branch: "all", tutor: "all", kind: "all", q: "", hideDone: false, showOk: false, showLater: false },
   handled: new Map(),                              // lesson id → the signature of its gaps when it was marked
 };
@@ -452,11 +476,14 @@ function toast(text) {
 }
 function showError(text) { const e = $("error"); e.textContent = text || ""; e.hidden = !text; }
 function store(key, value) {
+  // read: the value, or null. write: true when it was saved — a full storage must be said, not swallowed
   try {
     if (value === undefined) return JSON.parse(localStorage.getItem(key));
     localStorage.setItem(key, JSON.stringify(value));
-  } catch (_) { return null; }
+    return true;
+  } catch (_) { return value === undefined ? null : false; }
 }
+const STORAGE_FULL = "לא נשמר: אין מקום פנוי בדפדפן. אפשר למחוק דוחות ישנים במסך ״היסטוריה״ ולנסות שוב.";
 
 /* ═══ derived data ═══ */
 function inPeriod(sx) { return !S.useRange || ((!S.from || sx.date >= S.from) && (!S.to || sx.date <= S.to)); }
@@ -478,17 +505,24 @@ function inKind(sx, kind) {
   const k = KINDS[kind];
   return k.statuses ? k.statuses.includes(sx.status) && !sx.hidden : sx.students.some((st) => k.types.includes(st.gap));
 }
-function shown() {
-  const f = S.f, q = f.q;
+// the lessons the subject / branch / tutor / search filters leave — what the tiles and the progress count
+function scope() {
+  const f = S.f, q = f.q.trim().replace(/\s+/g, " ");
   return sessions().filter((sx) => {
-    if (sx.hidden && !f.showLater) return false;
-    if (sx.status === "match" && !f.showOk) return false;
     if (f.subject !== "all" && sx.subject !== f.subject) return false;
     if (f.branch !== "all" && sx.location !== f.branch) return false;
     if (f.tutor !== "all" && sx.tutor !== f.tutor) return false;
+    if (q && !sx.tutor.includes(q) && !sx.students.some((st) => st.name.includes(q) || (st.darush_name || "").includes(q))) return false;
+    return true;
+  });
+}
+function shown() {
+  const f = S.f;
+  return scope().filter((sx) => {
+    if (sx.hidden && !f.showLater) return false;
+    if (sx.status === "match" && !f.showOk) return false;
     if (f.kind !== "all" && !inKind(sx, f.kind)) return false;
     if (f.hideDone && isDone(sx)) return false;
-    if (q && !sx.tutor.includes(q) && !sx.students.some((st) => st.name.includes(q) || (st.darush_name || "").includes(q))) return false;
     return true;
   }).sort((a, b) => a.date.localeCompare(b.date) || (a.time || "").localeCompare(b.time || "") || a.tutor.localeCompare(b.tutor, "he"));
 }
@@ -525,7 +559,7 @@ function loadHandled() {
   }
   S.handled = new Map(Object.entries(saved || {}));
 }
-function saveHandled() { store(handledKey(), Object.fromEntries(S.handled)); }
+function saveHandled() { if (store(handledKey(), Object.fromEntries(S.handled)) === false) toast("הסימון " + STORAGE_FULL); }
 function setDone(sx, done) { if (done) S.handled.set(sx.id, sigOf(sx)); else S.handled.delete(sx.id); saveHandled(); }
 const canExport = () => S.engine === "ready" && S.result && !S.archived;
 
@@ -537,6 +571,7 @@ function route() {
   if (!S.result && (name === "gaps" || name === "summary")) name = "home";
   const moved = name !== S.route;
   S.route = name;
+  if (moved && S.engine !== "error") showError("");
   render();
   if (moved) window.scrollTo(0, 0);
 }
@@ -554,12 +589,26 @@ function render() {
   $("nav-badge").hidden = !S.result || !open;
   $("nav-badge").textContent = open;
   renderBanner();
-  const active = document.activeElement && document.activeElement.id, caret = active && document.activeElement.selectionStart;
-  $("view").replaceChildren(SCREENS[S.route]());
+  rangeDirty = false;
+  const el = document.activeElement, active = el && el.id, caret = active && el.selectionStart;
+  // a control inside a lesson card has no id: it is found again by the lesson and its place in the card
+  const card = el && el.closest && el.closest("article.lesson");
+  const inCard = card ? { id: card.dataset.id, at: [...card.querySelectorAll("button, summary")].indexOf(el) } : null;
+  const view = $("view");
+  const openPanels = [...view.querySelectorAll("details[open]")].map((d) => d.id || ((d.closest("article.lesson") || {}).dataset || {}).id).filter(Boolean);
+  view.replaceChildren(SCREENS[S.route]());
   if (S.route === "config") drawRoster();
+  for (const d of view.querySelectorAll("details")) {
+    const key = d.id || ((d.closest("article.lesson") || {}).dataset || {}).id;
+    if (key && openPanels.includes(key)) d.open = true;
+  }
   if (active && $(active) && $(active) !== document.activeElement) {         // typing in a filter must not lose the caret
-    $(active).focus();
+    $(active).focus({ preventScroll: true });
     if (caret != null && $(active).setSelectionRange) { try { $(active).setSelectionRange(caret, caret); } catch (_) {} }
+  } else if (inCard && inCard.at >= 0) {
+    const again = [...view.querySelectorAll("article.lesson")].find((a) => a.dataset.id === inCard.id);
+    const target = again && again.querySelectorAll("button, summary")[inCard.at];
+    if (target) target.focus({ preventScroll: true });
   }
 }
 function renderBanner() {
@@ -605,10 +654,11 @@ function screenHome() {
       h("div", { class: "row" },
         h("button", { class: "btn small", type: "button", disabled: preview, onclick: () => input.click() }, f ? "החלפה" : "בחירת קובץ"),
         f ? h("button", { class: "btn small quiet", type: "button", "aria-label": "הסרת " + title,
-          onclick: () => { S.files[kind] = null; render(); } }, "הסרה") : null),
+          onclick: () => { S.files[kind] = null; dropLiveReport(); render(); } }, "הסרה") : null),
       input);
   };
-  const cta = S.engine === "loading" ? "המנוע נטען…" : "צור דוח פערים";
+  const cta = S.engine === "loading" ? "המנוע נטען…" : S.engine === "error" ? "מנוע ההשוואה לא נטען" : "צור דוח פערים";
+  const last = !S.result && !preview ? history()[0] : null;
   return h("section", { class: "home" },
     h("h1", {}, "בואו נתחיל"),
     h("p", { class: "lead" }, preview ? "זו תצוגה מקדימה על נתוני דוגמה. בדיקת קבצים אמיתיים פועלת באפליקציה שרצה מהמחשב."
@@ -619,46 +669,72 @@ function screenHome() {
     h("div", { class: "pair" },
       card("darush", "דרוש תיקון", "ייצוא תוכנית הכיתה מהמערכת"),
       h("button", { class: "btn swap", type: "button", title: "החלפה בין שני הקבצים", "aria-label": "החלפה בין שני הקבצים", disabled: !S.files.darush && !S.files.yitzua,
-        onclick: () => { [S.files.darush, S.files.yitzua] = [S.files.yitzua, S.files.darush]; render(); } }, icon(I.swap, 18)),
+        onclick: () => { [S.files.darush, S.files.yitzua] = [S.files.yitzua, S.files.darush]; dropLiveReport(); render(); } }, icon(I.swap, 18)),
       card("yitzua", "שיבוץ מתרגלים", "ייצוא גיליון השיבוץ, עם צבעי הנוכחות")),
     h("div", { class: "range" },
       h("label", { class: "sw", for: "use-range" },
         h("input", { type: "checkbox", id: "use-range", checked: S.useRange, onchange: (e) => { S.useRange = e.target.checked; rangeChanged(); } }),
         h("span", {}, "סינון לפי טווח תאריכים ", h("small", {}, "(לא חובה)"))),
-      S.useRange ? h("input", { type: "date", id: "d-from", value: S.from, "aria-label": "מתאריך", onchange: (e) => { S.from = e.target.value; rangeChanged(); } }) : null,
+      // The screen is NOT redrawn while a date is being typed: a redraw replaces the field under the
+      // fingers (the value passed through year 0002 and ended empty). The new date is taken at once;
+      // the screen follows when the field is left.
+      S.useRange ? h("input", { type: "date", id: "d-from", value: S.from, "aria-label": "מתאריך", onchange: (e) => { S.from = e.target.value; rangeTyped(); }, onblur: rangeLeft }) : null,
       S.useRange ? h("span", {}, "עד") : null,
-      S.useRange ? h("input", { type: "date", id: "d-to", value: S.to, "aria-label": "עד תאריך", onchange: (e) => { S.to = e.target.value; rangeChanged(); } }) : null),
+      S.useRange ? h("input", { type: "date", id: "d-to", value: S.to, "aria-label": "עד תאריך", onchange: (e) => { S.to = e.target.value; rangeTyped(); }, onblur: rangeLeft }) : null),
     step === 3
       ? h("a", { class: "btn primary big", href: "#gaps", id: "btn-results" }, "לתוצאות")
       : h("button", { class: "btn primary big", type: "button", id: "btn-run", disabled: !both || S.engine !== "ready", onclick: run }, cta),
-    step === 3 ? h("p", { class: "hint" }, h("button", { type: "button", id: "btn-rerun", onclick: run }, "יצירת הדוח מחדש")) : null,
+    step === 3 ? h("p", { class: "hint" }, h("button", { type: "button", id: "btn-rerun", onclick: run }, "יצירת הדוח מחדש"),
+      " (מאותם קבצים שנבחרו; קובץ שתוקן בינתיים צריך לבחור שוב)") : null,
+    S.engine === "error" ? h("p", { class: "hint engine-down", id: "engine-down" }, NATIVE ? "האפליקציה במחשב אינה עונה. הפעילו אותה מחדש ורעננו את הדף."
+      : "מנוע ההשוואה לא נטען, ולכן אי אפשר ליצור דוח. ", NATIVE ? null : h("button", { type: "button", id: "engine-retry", onclick: retryEngine }, "ניסיון נוסף")) : null,
+    last ? h("p", { class: "hint", id: "last-report" }, "הדוח האחרון שנוצר כאן: ", h("b", {}, last.period), ". ",
+      h("button", { type: "button", id: "btn-last", onclick: () => openEntry(last) }, "פתיחה")) : null,
     h("p", { class: "hint" }, preview ? h("a", { class: "btn small", href: "#gaps" }, "לפערים שבדוגמה")
       : ["אפשר גם לגרור את שני הקבצים יחד לכל מקום בחלון. אין קבצים בהישג יד? ",
          h("button", { type: "button", id: "btn-demo", onclick: openDemo }, "פתיחת דוגמה")]));
 }
 
-function rangeChanged() {
-  // a report built from the two files answers the dates it was built for: new dates need a new report
+function dropLiveReport() {
+  // a report built from the two files answers those files and those dates: change either, and it is gone
   if (S.result && !S.demo && !S.archived) S.result = null;
-  render();
+}
+function rangeChanged() { dropLiveReport(); render(); }
+let rangeDirty = false;
+function rangeTyped() { rangeDirty = true; dropLiveReport(); }
+function rangeLeft() {
+  // Not at once: the field is usually left BY pressing a button, and a redraw between the press and
+  // its release replaces the button, so the press is lost. The redraw waits for that press (or key) to end.
+  if (!rangeDirty) return;
+  const later = () => {
+    document.removeEventListener("click", later); document.removeEventListener("keyup", later);
+    if (rangeDirty) render();
+  };
+  document.addEventListener("click", later); document.addEventListener("keyup", later);
 }
 
 /* ── gaps ── */
 function screenGaps() {
-  const all = sessions(), counts = gapCounts(all), list = shown(), f = S.f;
-  const open = openOf(all), done = open.filter(isDone).length, later = all.filter((sx) => sx.hidden);
+  const all = sessions(), list = shown(), f = S.f;
+  const filtered = f.subject !== "all" || f.branch !== "all" || f.tutor !== "all" || f.kind !== "all" || f.q.trim();
+  const narrowed = f.subject !== "all" || f.branch !== "all" || f.tutor !== "all" || f.q.trim();
+  // the tiles and the progress count what the filters leave (the tile itself aside), so that the
+  // numbers above one tutor's lessons are that tutor's — the heading keeps the whole report
+  const inScope = scope(), counts = gapCounts(inScope);
+  const open = openOf(all), scopeOpen = openOf(inScope), done = scopeOpen.filter(isDone).length, later = all.filter((sx) => sx.hidden);
+  const okHere = inScope.filter((sx) => sx.status === "match").length;
   const tutors = [...new Set(all.map((sx) => sx.tutor))].sort((a, b) => a.localeCompare(b, "he"));
   const set = (patch) => { Object.assign(S.f, patch); render(); };
   const msg = f.tutor !== "all" ? tutorMessage(f.tutor, all.filter((sx) => sx.tutor === f.tutor)) : null;
-  const filtered = f.subject !== "all" || f.branch !== "all" || f.tutor !== "all" || f.kind !== "all" || f.q;
   return h("section", { class: "stack" },
     head("הפערים שצריך לתקן", `${periodText()} · ${count(open.length, "שיעור אחד דורש טיפול", "שיעורים דורשים טיפול")}`,
       h("button", { class: "btn primary", type: "button", id: "btn-export", disabled: !canExport(), onclick: exportReport,
         title: S.archived ? "להורדת Excel יש להעלות שוב את הקבצים" : null }, icon(I.down, 18), "הורדת Excel")),
     headline(),
     h("div", { class: "tiles five" }, Object.keys(KINDS).map((k) => h("button", {
-      class: "tile t-" + k, type: "button", "aria-pressed": String(f.kind === k), onclick: () => set({ kind: f.kind === k ? "all" : k }),
-    }, h("span", {}, KINDS[k].label), h("strong", {}, kindCount(k, all, counts))))),
+      class: "tile t-" + k, type: "button", id: "tile-" + k, "aria-pressed": String(f.kind === k), onclick: () => set({ kind: f.kind === k ? "all" : k }),
+    }, h("span", {}, KINDS[k].label), h("strong", {}, kindCount(k, inScope, counts))))),
+    similarNames(),
     attention(),
     later.length ? h("div", { class: "later", id: "later" },
       h("span", {}, `${count(later.length, "שיעור אחד", "שיעורים")} בדרוש תיקון `
@@ -673,20 +749,27 @@ function screenGaps() {
         h("option", { value: "all" }, "כל המתרגלים"), tutors.map((t) => h("option", { value: t, selected: f.tutor === t }, t))),
       S.result.branches.length ? h("select", { id: "f-branch", "aria-label": "סניף", onchange: (e) => set({ branch: e.target.value }) },
         h("option", { value: "all" }, "כל הסניפים"), S.result.branches.map((b) => h("option", { value: b, selected: f.branch === b }, b))) : null,
-      h("input", { type: "search", id: "f-q", placeholder: "חיפוש תלמיד או מתרגל", value: f.q, "aria-label": "חיפוש", oninput: (e) => set({ q: e.target.value.trim() }) }),
+      h("input", { type: "search", id: "f-q", placeholder: "חיפוש תלמיד או מתרגל", value: f.q, "aria-label": "חיפוש", oninput: (e) => set({ q: e.target.value }) }),
       msg ? h("button", { class: "btn small", type: "button", id: "btn-msg", onclick: () => openMessage(f.tutor, msg) }, "הודעה למתרגל") : null,
       filtered ? h("button", { class: "btn small quiet", type: "button", id: "f-clear",
         onclick: () => set({ subject: "all", branch: "all", tutor: "all", kind: "all", q: "" }) }, "ניקוי הסינון") : null),
     h("div", { class: "listbar" },
-      h("div", { class: "progress" }, h("span", {}, "טופלו ", num(done), " מתוך ", num(open.length)),
-        h("span", { class: "track" }, h("i", { style: `width:${open.length ? (done / open.length) * 100 : 0}%` }))),
+      h("div", { class: "progress" }, h("span", {}, "טופלו ", num(done), " מתוך ", num(scopeOpen.length)),
+        h("span", { class: "track" }, h("i", { style: `width:${scopeOpen.length ? (done / scopeOpen.length) * 100 : 0}%` }))),
+      narrowed ? h("span", { class: "muted", id: "scope-note" }, "המספרים למעלה הם של הסינון: ", num(scopeOpen.length), " מתוך ", num(open.length), " השיעורים שדורשים טיפול") : null,
       h("label", { class: "check" }, h("input", { type: "checkbox", id: "f-done", checked: f.hideDone, onchange: (e) => set({ hideDone: e.target.checked }) }), "הסתרת מה שטופל"),
       h("label", { class: "check" }, h("input", { type: "checkbox", id: "f-ok", checked: f.showOk, onchange: (e) => set({ showOk: e.target.checked }) }), "גם שיעורים תואמים")),
     list.length ? byDay(list).map((d) => h("section", { class: "day" },
         h("h2", { class: "day-head" }, `יום ${d.weekday}`, num(d.day), h("span", {}, count(d.items.length, "שיעור אחד", "שיעורים"))),
         h("div", { class: "lessons" }, d.items.map(lessonCard))))
-      : h("div", { class: "empty" }, h("b", {}, filtered ? "אין שיעורים שמתאימים לסינון" : open.length ? "כל מה שנמצא כבר טופל" : "אין פערים לתיקון"),
-          filtered ? "נסו לנקות את הסינון." : open.length ? "בטלו את ״הסתרת מה שטופל״ כדי לראות שוב." : "כל השיעורים זהים בשני הקבצים."));
+      : h("div", { class: "empty", id: "empty" }, h("b", {}, filtered ? (okHere && !scopeOpen.length ? "אין פערים בשיעורים שמתאימים לסינון" : "אין שיעורים שמתאימים לסינון")
+            : open.length ? "כל מה שנמצא כבר טופל" : "אין פערים לתיקון"),
+          // never "everything is identical" about lessons that were not compared, or about none at all
+          filtered ? (okHere && !scopeOpen.length ? [`נמצאו ${count(okHere, "שיעור תואם אחד", "שיעורים תואמים")}, בלי פערים. `,
+              h("button", { class: "btn small", type: "button", id: "show-ok", onclick: () => set({ showOk: true }) }, "הצגה")] : "נסו לנקות את הסינון.")
+            : open.length ? "בטלו את ״הסתרת מה שטופל״ כדי לראות שוב."
+            : later.length ? `בשיעורים שהושוו אין פערים. ${count(later.length, "שיעור אחד עדיין לא הושווה", later.length + " שיעורים עדיין לא הושוו")} (ראו למעלה).`
+            : `${count(all.filter((sx) => sx.status === "match").length, "השיעור שהושווה תואם", "השיעורים שהושוו תואמים")} בשני הקבצים.`));
 }
 function byDay(list) {
   const days = [];
@@ -697,14 +780,51 @@ function byDay(list) {
   }
   return days;
 }
+// A notice names its date(s) in its text. With a date range chosen, a notice all of whose dates
+// are outside the range is not about this report; one that names no date (the roster) always is.
+function noticeInPeriod(n) {
+  if (!S.useRange || !S.from || !S.to) return true;
+  const dates = [...String(n.text).matchAll(/(\d{2})\.(\d{2})\.(\d{4})/g)].map((m) => `${m[3]}-${m[2]}-${m[1]}`);
+  return !dates.length || dates.some((d) => d >= S.from && d <= S.to);
+}
+const notices = () => S.result.notices.filter(noticeInPeriod);
 function headline() {
   // most of the system export was not compared: the first thing to see, on the gaps screen and the summary
+  if (S.useRange) {
+    // the engine's sentence counts the whole file; with a range chosen the count is of the range
+    const all = sessions(), inD = all.filter((sx) => sx.in_darush), later = inD.filter((sx) => sx.reason === "after_schedule");
+    if (!inD.length || later.length * 2 <= inD.length) return null;
+    return h("div", { class: "headline", role: "alert" }, h("b", {}, "שימו לב: השיבוץ לא מכסה את כל התקופה"),
+      h("p", {}, `${later.length} מתוך ${inD.length} השיעורים בדרוש תיקון בטווח שנבחר לא הושוו, כי השיבוץ עוד לא מולא בתאריכים האלה`
+        + (S.result.filled_until ? ` (מולא עד ${heDate(S.result.filled_until)}).` : ".")));
+  }
   const n = S.result.notices.find((x) => x.kind === "coverage");
   return n ? h("div", { class: "headline", role: "alert" }, h("b", {}, "שימו לב: השיבוץ לא מכסה את כל התקופה"), h("p", {}, uiText(n.text))) : null;
 }
+/* Names paired by a similar spelling that could be another person: one line per pair of names, said
+   once and settled once — "the same student" is remembered in this browser. */
+function samePairs() { return new Set(store(SAME_KEY) || []); }
+const pairKey = (p) => `${p.name}↔${p.darush_name}`;
+function similarNames() {
+  const n = notices().find((x) => x.kind === "similar_names" && x.pairs);
+  if (!n) return null;
+  const known = samePairs(), live = new Set();
+  for (const sx of sessions()) for (const st of sx.students) if (st.name_match === "fuzzy") live.add(pairKey(st));
+  const pairs = n.pairs.filter((p) => live.has(pairKey(p)) && !known.has(pairKey(p)));
+  if (!pairs.length) return null;
+  return h("div", { class: "card similar", id: "similar" },
+    h("h2", {}, `שמות דומים לבדיקה (${pairs.length})`),
+    h("p", { class: "muted" }, "השמות האלה נכתבו קצת אחרת בשני הקבצים, והותאמו זה לזה. אם זה אותו תלמיד, אין מה לעשות. אם אלה שני תלמידים, צריך להוסיף את האחד ולהסיר את השני."),
+    h("ul", {}, pairs.map((p) => h("li", {},
+      h("span", { class: "pair-names" }, h("b", {}, p.name), h("small", {}, "בשיבוץ"), " ↔ ", h("b", {}, p.darush_name), h("small", {}, "בדרוש תיקון")),
+      h("span", { class: "muted" }, `${p.tutors.join(", ")} · ${count(p.lessons, "שיעור אחד", "שיעורים")}`),
+      h("button", { class: "btn small", type: "button", onclick: () => { Object.assign(S.f, { q: p.name, showOk: true, kind: "all", tutor: "all", subject: "all", branch: "all" }); render(); } }, "הצגת השיעורים"),
+      h("button", { class: "btn small quiet", type: "button", "data-same": pairKey(p),
+        onclick: () => { known.add(pairKey(p)); if (store(SAME_KEY, [...known]) === false) toast("הבחירה " + STORAGE_FULL); render(); } }, "אותו תלמיד")))));
+}
 function attention() {
-  // the headline and the "after the schedule" line say their own thing in their own place
-  const list = S.result.notices.filter((n) => n.kind !== "coverage" && n.kind !== "after_schedule");
+  // the headline, the "after the schedule" line and the similar names say their own thing in their own place
+  const list = notices().filter((n) => n.kind !== "coverage" && n.kind !== "after_schedule" && !(n.kind === "similar_names" && n.pairs));
   if (!list.length) return null;
   const warn = list.filter((n) => n.level !== "info").length;
   return h("details", { class: "attention", id: "attention" },
@@ -748,7 +868,9 @@ function lessonCard(sx) {
       const sts = sx.students.filter((st) => st.gap === type);
       if (sts.length) row(GAPS[type].cls, GAPS[type].label, sts.map((st) => student(st, GAPS[type].cls, type === "להוסיף")));
     }
-    if (!rows.length) explain = `${count(sx.students.length, "תלמיד אחד, זהה", "תלמידים, זהים")} בשני הקבצים.`;
+    if (!rows.length && !explain) explain = sx.students.some((st) => st.name_match && st.name_match !== "exact")
+      ? `${count(sx.students.length, "תלמיד אחד, תואם", "תלמידים, תואמים")} בשני הקבצים (חלק מהשמות כתובים קצת אחרת; הפירוט ברשימת התלמידים).`
+      : `${count(sx.students.length, "תלמיד אחד, זהה", "תלמידים, זהים")} בשני הקבצים.`;
   }
   const how = (st) => st.name_match === "fuzzy" ? "זוהה לפי איות דומה" : st.name_match === "first_name" ? "זוהה לפי שם פרטי" : "";
   const cell = (present, att, name) => present ? h("span", { class: "cell" }, att !== undefined ? attDot(att) : null, name || "רשום") : h("span", { class: "muted" }, "אין");
@@ -797,7 +919,7 @@ function screenSummary() {
   const skipped = by.not_compared + by.later;
   const whyText = Object.keys(REASON).filter((r) => why[r]).map((r) => `${why[r]} ${REASON[r]}`).join(", ");
   const totalGaps = Object.values(counts).reduce((a, b) => a + b, 0);
-  const warn = S.result.notices.filter((n) => n.level !== "info").length;
+  const warn = notices().filter((n) => n.level !== "info").length;
   const balanced = S.result.accounting.balanced, total = all.length || 1;
   const NO_BRANCH = "ללא סניף";
   const tally = (key) => { const m = new Map(); for (const sx of all) { const n = sx.students.filter((st) => st.gap).length, label = sx[key] || (key === "location" ? NO_BRANCH : ""); if (n && label) m.set(label, (m.get(label) || 0) + n); } return [...m.entries()].sort((a, b) => b[1] - a[1]); };
@@ -869,32 +991,50 @@ function remember() {
   }
   toast("הדוח לא נשמר בהיסטוריה: אין מקום פנוי בדפדפן. הדוח עצמו תקין.");
 }
+let liveRange = null;          // the date range of the home screen, set aside while a saved report is on the screen
+function openEntry(e) {
+  if (!S.archived && !S.demo) liveRange = { useRange: S.useRange, from: S.from, to: S.to };
+  S.result = e.result; S.archived = e; S.demo = false;
+  S.useRange = !!e.useRange;                 // a narrowed report opens narrowed, as it was on the screen
+  S.from = e.from || (e.result.period ? e.result.period.from : ""); S.to = e.to || (e.result.period ? e.result.period.to : "");
+  resetFilters(); loadHandled(); go("gaps");
+}
+function leaveSavedReport() {
+  // the range of a saved report (or of the demo) must not narrow the NEXT comparison
+  if (!S.demo && !S.archived) return;
+  S.demo = false; S.archived = null; S.result = null;
+  S.useRange = liveRange ? liveRange.useRange : false;
+  S.from = liveRange && liveRange.useRange ? liveRange.from : ""; S.to = liveRange && liveRange.useRange ? liveRange.to : "";
+  liveRange = null;
+}
+let armed = null;             // the delete button that was pressed once and waits for the second press
+function twice(key, label, sure, act) {
+  // deleting takes two presses of the same button: no dialog, and no report lost to a slip of the hand
+  const on = armed === key;
+  return h("button", { class: "btn small " + (on ? "danger" : "quiet"), type: "button", id: key === "all" ? "hist-clear" : null, "data-del": key,
+    onclick: () => { if (on) { armed = null; act(); } else { armed = key; setTimeout(() => { if (armed === key) { armed = null; if (S.route === "history") render(); } }, 5000); } render(); } },
+    on ? sure : label);
+}
 function screenHistory() {
   const list = history();
-  const openEntry = (e) => {
-    S.result = e.result; S.archived = e; S.demo = false;
-    S.useRange = !!e.useRange;                 // a narrowed report opens narrowed, as it was on the screen
-    S.from = e.from || (e.result.period ? e.result.period.from : ""); S.to = e.to || (e.result.period ? e.result.period.to : "");
-    resetFilters(); loadHandled(); go("gaps");
-  };
   return h("section", { class: "stack" },
     head("היסטוריה", "הדוחות האחרונים שנוצרו בדפדפן הזה. הם נשמרים במחשב הזה בלבד.",
-      list.length ? h("button", { class: "btn", type: "button", id: "hist-clear",
-        onclick: () => { try { localStorage.removeItem(HISTORY_KEY); } catch (_) {} if (S.archived) { S.archived = null; S.result = null; } render(); } }, "מחיקת ההיסטוריה") : null),
+      list.length ? twice("all", "מחיקת ההיסטוריה", "ללחוץ שוב כדי למחוק הכול",
+        () => { try { localStorage.removeItem(HISTORY_KEY); } catch (_) {} if (S.archived) leaveSavedReport(); toast("ההיסטוריה נמחקה"); }) : null),
     list.length ? h("div", { class: "hist" }, list.map((e) => h("div", { class: "card hist-item" },
       h("div", { class: "what" }, h("b", {}, e.period), h("p", {}, "נוצר ב-", num(e.when)),
         h("p", {}, nameParts(e.files[0]), " · ", nameParts(e.files[1]))),
-      h("div", { class: "nums" }, h("span", {}, num(e.open), " שיעורים לטיפול"), h("span", {}, num(e.add), " להוסיף"), h("span", {}, num(e.remove), " להסיר"), h("span", {}, num(e.attend), " נוכחות")),
+      h("div", { class: "nums" }, h("span", {}, e.open === 1 ? "שיעור אחד לטיפול" : [num(e.open), " שיעורים לטיפול"]), h("span", {}, num(e.add), " להוסיף"), h("span", {}, num(e.remove), " להסיר"), h("span", {}, num(e.attend), " נוכחות")),
       h("button", { class: "btn small primary", type: "button", onclick: () => openEntry(e) }, "פתיחה"),
-      h("button", { class: "btn small quiet", type: "button", "aria-label": "מחיקת הדוח של " + e.period,
-        onclick: () => { store(HISTORY_KEY, history().filter((x) => x.id !== e.id)); render(); } }, "מחיקה"))))
+      twice(String(e.id), "מחיקה", "ללחוץ שוב כדי למחוק",
+        () => { store(HISTORY_KEY, history().filter((x) => x.id !== e.id)); if (S.archived && S.archived.id === e.id) leaveSavedReport(); }))))
       : h("div", { class: "empty" }, h("b", {}, "עדיין אין דוחות"), "כל דוח שתיצרו יישמר כאן, כדי שאפשר יהיה לחזור אליו."));
 }
 
 /* ── config ── */
 let draft = null, rosterNote = "";
 function screenConfig() {
-  const r = S.result ? S.result.roster : (store("td:roster") || null);
+  const r = S.roster || store("td:roster") || (S.result ? S.result.roster : null);
   if (!draft) draft = r ? { math: [...r.math], eng: [...r.eng], former: Object.keys(r.former || {}), formerSubj: { ...(r.former || {}) } } : null;
   return h("section", { class: "stack" },
     head("הגדרות", "רשימת המתרגלים קובעת לאיזה מקצוע משויך כל מתרגל. היא אינה מסננת: מתרגל שאינו ברשימה עדיין נבדק ומופיע בדוח, עם התראה."),
@@ -955,23 +1095,25 @@ function rosterPayload() {
 }
 async function applyRoster(roster) {
   rosterNote = "";
-  store("td:roster", roster);
+  if (store("td:roster", roster) === false) toast("רשימת המתרגלים " + STORAGE_FULL);
+  S.roster = roster;
   if (S.engine !== "ready") { toast(S.engine === "preview" ? "בתצוגה המקדימה הרשימה נשמרת, אך הדוח אינו מחושב מחדש" : "הרשימה נשמרה ותחול כשהמנוע ייטען"); return; }
-  await call("set_roster_json", JSON.stringify(roster));
+  S.roster = JSON.parse(await call("set_roster_json", JSON.stringify(roster)));
   draft = null;
   if (S.result && !S.archived) { await analyze(); toast("הרשימה עודכנה והדוח חושב מחדש"); }
   else { toast("הרשימה נשמרה"); render(); }
 }
 async function resetRoster() {
   try { localStorage.removeItem("td:roster"); } catch (_) {}
-  draft = null; rosterNote = "";
+  draft = null; rosterNote = ""; S.roster = null;
   if (S.engine !== "ready") { render(); return; }
   await call("reset_roster");
+  S.roster = JSON.parse(await call("get_roster_json"));
   if (S.result && !S.archived) await analyze(); else render();
   toast("הרשימה חזרה למקור");
 }
 async function quickRoster(canon, key) {
-  const r = S.result.roster;
+  const r = S.roster || S.result.roster;
   const roster = { math: [...r.math], eng: [...r.eng], former: { ...r.former } };
   if (!roster[key].includes(canon)) roster[key].push(canon);
   delete roster.former[canon];
@@ -987,7 +1129,7 @@ function tutorMessage(name, sessions) {
   const add = (key, text) => { if (!once.has(key)) { once.add(key); lines.push("• " + text); } };
   for (const sx of sessions) {
     if (sx.hidden || sx.reason === "after_schedule") continue;
-    const when = `${sx.day} ב-${sx.time}`;
+    const when = sx.time ? `${sx.day} ב-${sx.time}` : sx.day;
     const unmarked = sx.students.filter((st) => st.in_yitzua && st.attendance === "לא סומן").map((st) => st.darush_name || st.name);
     if (unmarked.length) add(sx.id + "u", `${when}: לא סומנה נוכחות ל${unmarked.join(", ")}`);
     if (sx.match === "by_names") add(sx.id + "t", `${sx.day}: חסרה שעה מעל השמות של השיעור (במערכת הוא רשום ב-${sx.time}). אפשר להוסיף את השעה בשיבוץ?`);
@@ -1017,26 +1159,48 @@ function guessKind(name) {
 function resetFilters() { S.f = { subject: "all", branch: "all", tutor: "all", kind: "all", q: "", hideDone: false, showOk: false, showLater: false }; }
 async function takeFiles(fileList, preferred) {
   if (S.engine === "preview") { toast("בתצוגה המקדימה אין בדיקת קבצים. הפעילו את האפליקציה מהמחשב."); return; }
-  const picked = [...fileList].filter((f) => /\.xlsx$/i.test(f.name));
-  if (!picked.length) { showError("יש לבחור קובצי Excel בסיומת xlsx."); return; }
-  showError("");
-  if (S.demo || S.archived) { S.demo = false; S.archived = null; S.result = null; }
-  const taken = new Set();
-  for (const f of picked.slice(0, 2)) {
-    const bytes = new Uint8Array(await f.arrayBuffer());
-    let kind = S.engine === "ready" ? await call("detect_file_type", bytes) : null;
-    const sure = kind === "darush" || kind === "yitzua";
-    if (!sure) kind = guessKind(f.name) || preferred || (!S.files.darush ? "darush" : "yitzua");
-    if (taken.has(kind)) kind = kind === "darush" ? "yitzua" : "darush";       // two files never land in one slot
-    taken.add(kind);
-    S.files[kind] = { name: f.name, bytes, checked: sure };
-    if (sure && preferred && kind !== preferred && picked.length === 1) toast(`הקובץ זוהה כ${kind === "darush" ? "דרוש תיקון" : "שיבוץ מתרגלים"} והועבר למקומו`);
-  }
+  const everything = [...fileList], picked = everything.filter((f) => /\.xlsx$/i.test(f.name));
+  const skipped = everything.filter((f) => !picked.includes(f)).map((f) => f.name);
+  if (!picked.length) { showError(skipped.some((n) => /\.xls$/i.test(n)) ? "קובץ xls ישן לא נתמך: יש לשמור אותו כ-xlsx (קובץ ← שמירה בשם) ולבחור שוב." : "יש לבחור קובצי Excel בסיומת xlsx."); return; }
+  const big = picked.find((f) => f.size > MAX_FILE);
+  if (big) { showError(`הקובץ "${big.name}" גדול מדי (${Math.round(big.size / 1048576)} MB). קובץ שיבוץ או דרוש תיקון שוקל בדרך כלל פחות מ-5 MB; כדאי לוודא שנבחר הקובץ הנכון.`); return; }
+  if (S.engine !== "error") showError("");
+  leaveSavedReport();
+  try {
+    // read and recognise everything first, then place: with more than two files, one of each kind is taken
+    const read = [];
+    for (const f of picked) {
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const kind = S.engine === "ready" ? await call("detect_file_type", bytes) : null;
+      read.push({ f, bytes, kind: kind === "darush" || kind === "yitzua" ? kind : null });
+    }
+    let use = read;
+    if (read.length > 2) {
+      const one = (k) => read.find((r) => r.kind === k);
+      use = [one("darush"), one("yitzua")].filter(Boolean);
+      for (const r of read) if (use.length < 2 && !use.includes(r)) use.push(r);
+      skipped.push(...read.filter((r) => !use.includes(r)).map((r) => r.f.name));
+    }
+    const taken = new Set();
+    for (const { f, bytes, kind: found } of use) {
+      const sure = !!found;
+      let kind = found || guessKind(f.name) || preferred || (!S.files.darush ? "darush" : "yitzua");
+      if (taken.has(kind)) kind = kind === "darush" ? "yitzua" : "darush";       // two files never land in one slot
+      taken.add(kind);
+      S.files[kind] = { name: f.name, bytes, checked: sure };
+      if (sure && preferred && kind !== preferred && use.length === 1) toast(`הקובץ זוהה כ${kind === "darush" ? "דרוש תיקון" : "שיבוץ מתרגלים"} והועבר למקומו`);
+    }
+  } catch (err) { showError("הקובץ לא נקרא: " + String(err && err.message || err).split("\n").slice(-1)[0]); return; }
+  if (skipped.length) toast(`${count(skipped.length, "קובץ אחד לא נלקח", "קבצים לא נלקחו")}: ${skipped.join(", ")}. נלקחים שני קובצי xlsx, אחד מכל סוג.`);
   S.result = null;
   if (S.route !== "home") go("home"); else render();
 }
 async function run() {
-  if (S.engine !== "ready" || !S.files.darush || !S.files.yitzua) return;
+  if (S.engine !== "ready" || !S.files.darush || !S.files.yitzua || S.busy) return;
+  S.busy = true;
+  try { await runOnce(); } finally { S.busy = false; }
+}
+async function runOnce() {
   if (S.useRange && (!S.from || !S.to || S.from > S.to)) { showError("טווח התאריכים אינו תקין: יש לבחור תאריך התחלה ותאריך סיום, בסדר הנכון."); return; }
   // a file picked before the engine was up was placed by its name only: check by content now
   for (const kind of ["darush", "yitzua"]) {
@@ -1063,6 +1227,16 @@ async function analyze() {
     if (!out.ok) { showError(out.error); S.result = null; render(); return false; }
     showError("");
     S.result = out.result;
+    if (!S.archived) S.roster = out.result.roster;
+    if (S.useRange && !sessions().length) {
+      // "no gaps" must never be the answer to "no lesson of these files is in the chosen dates"
+      const days = out.result.sessions.map((sx) => sx.date).sort();
+      S.result = null;
+      showError(`בטווח התאריכים שנבחר (${heDate(S.from, true)} עד ${heDate(S.to, true)}) אין אף שיעור בקבצים.`
+        + (days.length ? ` בקבצים יש שיעורים בתאריכים ${heDate(days[0], true)} עד ${heDate(days[days.length - 1], true)}.` : ""));
+      render();
+      return false;
+    }
     if (!S.useRange) { S.from = S.result.period ? S.result.period.from : ""; S.to = S.result.period ? S.result.period.to : ""; }
     if (S.f.tutor !== "all" && !S.result.tutors.some((t) => t.tutor === S.f.tutor)) S.f.tutor = "all";
     loadHandled();
@@ -1099,8 +1273,18 @@ const downloadsReady = inArtifact ? window.claude.use("downloads").catch(() => n
 async function exportReport() {
   if (!canExport()) return;
   let bytes, name;
+  const from = S.useRange ? S.from : null, to = S.useRange ? S.to : null;
   try {
-    bytes = S.useRange ? await call("report_xlsx", S.from, S.to) : await call("report_xlsx");
+    try { bytes = await call("report_xlsx", from, to, S.result.report_id == null ? null : S.result.report_id); }
+    catch (err) {
+      // another tab of the local app made a report since: build THIS screen's report again, then its Excel
+      if (!/STALE_REPORT/.test(String(err && err.message))) throw err;
+      const again = JSON.parse(S.demo ? await call("demo_json", from, to)
+        : await call("analyze_json", S.files.darush.bytes, S.files.yitzua.bytes, S.files.darush.name, from, to));
+      if (!again.ok) throw new Error(again.error);
+      S.result.report_id = again.result.report_id;
+      bytes = await call("report_xlsx", from, to, again.result.report_id);
+    }
     name = S.useRange ? await call("report_filename", S.from, S.to) : await call("report_filename");
   } catch (err) { showError("בניית הדוח נכשלה: " + String(err.message || err).split("\n").slice(-2).join(" ")); return; }
   const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
@@ -1169,8 +1353,12 @@ function setEngine(state, text) {
   if (state !== "loading") render();
 }
 function loadScript(src) {
-  return new Promise((res, rej) => { const s = h("script", { src }); s.onload = res; s.onerror = () => rej(new Error("לא ניתן לטעון " + src)); document.head.append(s); });
+  // a server that never answers must end in the same message as one that refuses
+  return within(new Promise((res, rej) => { const s = h("script", { src }); s.onload = res; s.onerror = () => rej(new Error("לא ניתן לטעון " + src)); document.head.append(s); }),
+    45000, "טעינת המנוע");
 }
+const MAX_FILE = 40 * 1024 * 1024;
+async function retryEngine() { showError(""); setEngine("loading", "טוען את מנוע ההשוואה…"); render(); await initEngine(); }
 function within(promise, ms, what) {
   return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error(what + ": לא הגיב בזמן")), ms))]);
 }
@@ -1221,6 +1409,7 @@ async function initEngine() {
     }
     const saved = store("td:roster");
     if (saved && saved.math && saved.eng) await call("set_roster_json", JSON.stringify(saved));
+    S.roster = JSON.parse(await call("get_roster_json"));
     setEngine("ready", NATIVE ? "המנוע רץ במחשב הזה" : "מנוע ההשוואה מוכן");
     if (S.demo && S.result) await analyze();        // the demo was drawn from demo.json: load it into the engine too, for the Excel
   } catch (err) {
@@ -1236,6 +1425,12 @@ $("msg-copy").addEventListener("click", async () => {
   const ta = $("msg-text");
   try { await navigator.clipboard.writeText(ta.value); toast("ההודעה הועתקה"); $("dlg-msg").close(); }
   catch (_) { ta.focus(); ta.select(); toast("סמנו והעתיקו את הטקסט ידנית"); }
+});
+$("msg-wa").addEventListener("click", () => {
+  // Nothing is sent from here: WhatsApp opens with the text, and the user picks the contact and sends.
+  const text = $("msg-text").value;
+  if (!text.trim()) { toast("אין מה לשלוח: ההודעה ריקה"); return; }
+  window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank", "noopener,noreferrer");
 });
 for (const b of document.querySelectorAll("[data-close]")) b.addEventListener("click", () => b.closest("dialog").close());
 let dragDepth = 0;

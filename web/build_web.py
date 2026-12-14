@@ -94,6 +94,7 @@ def demo_text():
     with contextlib.redirect_stdout(io.StringIO()):
         web_api.reset_roster()
         result = web_api.demo_result()
+    result.pop('report_id', None)      # the demo file is not a report of this process
     return json.dumps(result, ensure_ascii=False, indent=1) + '\n'
 
 

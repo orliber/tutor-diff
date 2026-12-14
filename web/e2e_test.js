@@ -64,6 +64,10 @@ days = ['10.05.2026', '11.05.2026', '12.05.2026', '13.05.2026', '14.05.2026']
 book([(day, 'יניב כהן', [('T', '16:00'), ('S', 'דני לוי'), ('S', 'נועה שמש')]) for day in days], 5).save(out + '/cov_darush.xlsx')
 book([('יום ראשון 10.05.2026', 'יניב', [('T', '16:00'), ('S', 'דני לוי'), ('S', 'נועה שמש'), ('S', 'טל אור')])],
      4, 'שבוע', 'FF00FF00').save(out + '/cov_export.xlsx')
+# two spellings that may be one student or two: paired, and asked about
+book([('10.05.2026', 'יניב כהן', [('T', '16:00'), ('S', 'הילי שגיא'), ('S', 'נועה שמש')])], 5).save(out + '/sim_darush.xlsx')
+book([('יום ראשון 10.05.2026', 'יניב', [('T', '16:00'), ('S', 'הילה שגיא'), ('S', 'נועה שמש')])],
+     4, 'שבוע', 'FF00FF00').save(out + '/sim_export.xlsx')
 `, TMP);
 // files are handed to the page from memory, so no test depends on how the OS spells a Hebrew file name
 const mem = (file, name) => ({ name: name || file, mimeType: XLSX, buffer: fs.readFileSync(path.join(TMP, file)) });
@@ -193,6 +197,18 @@ const TYPES = { '.js': 'text/javascript', '.wasm': 'application/wasm', '.html': 
   const msg = await page.inputValue('#msg-text');
   ok(msg.includes('היי יניב') && msg.includes('לא סומנה נוכחות'), 'tutor message lists the unmarked attendance');
   ok(!msg.split('\n').some((l) => l.startsWith('•') && l.includes('07.05')), 'QA#16 no line about a date the schedule has not reached yet');
+  // the same text can be handed to WhatsApp (the user picks the contact there)
+  await page.evaluate(() => { window.__opened = []; window.open = (u, t, f) => { window.__opened.push([u, t, f]); return null; }; });
+  await tap('#msg-wa');
+  const wa = (await page.evaluate(() => window.__opened))[0] || [];
+  ok(String(wa[0]).startsWith('https://wa.me/?text=') && decodeURIComponent(String(wa[0]).split('text=')[1] || '') === msg,
+     'tutor message: the WhatsApp button opens WhatsApp with exactly the message shown');
+  ok(wa[1] === '_blank' && String(wa[2]).includes('noopener'), 'tutor message: WhatsApp opens in a new tab, detached from this page');
+  // …including a text the user edited in the box
+  await page.fill('#msg-text', msg + '\nתודה!');
+  await tap('#msg-wa');
+  ok(decodeURIComponent(String((await page.evaluate(() => window.__opened))[1][0]).split('text=')[1]) === msg + '\nתודה!', 'tutor message: an edited text is what gets sent');
+  if (!(await page.isVisible('#dlg-msg'))) await page.click('#btn-msg');
   await page.click('#dlg-msg [data-close]');
   await page.selectOption('#f-tutor', 'סיגל אור');
   await page.click('#btn-msg');
@@ -349,6 +365,110 @@ const TYPES = { '.js': 'text/javascript', '.wasm': 'application/wasm', '.html': 
   ok(await page.evaluate(() => (JSON.parse(localStorage.getItem('td:history')) || []).length) <= before + 1, 'the history is not corrupted');
   await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('td:test-fill:')) localStorage.removeItem(k); });
 
+  // ══ deep review ══
+  // ── H2: the dates of a saved report do not narrow the next comparison ──
+  await page.click('#nav a[data-route=history]');
+  await page.locator('.hist-item').first().locator('text=פתיחה').click();          // the narrowed one: 03–04.05
+  await page.waitForSelector('.lessons');
+  await upload(mem('darush.xlsx', DARUSH_NAME), mem('export.xlsx'));
+  await idle(`S.result && location.hash === '#gaps'`);
+  ok(await page.evaluate(() => !S.useRange) && await lessons() === open, 'H2 new files after a saved narrowed report are compared in full, not in its dates');
+
+  // ── H5: the tiles and the progress count what the filters leave ──
+  const someTutor = exp.sessions.find((s) => s.status === 'gaps').tutor;
+  const mine = exp.sessions.filter((s) => s.tutor === someTutor);
+  const mineOpen = mine.filter((s) => s.status !== 'match' && !s.hidden).length;
+  await page.selectOption('#f-tutor', someTutor);
+  ok((await T('#tile-add strong')) === String(gapsOf(mine, ['להוסיף', 'לא מתעדכן'])) && (await T('#tile-remove strong')) === String(gapsOf(mine, ['להסיר'])),
+    `H5 with one tutor chosen the tiles count that tutor's gaps (${gapsOf(mine, ['להוסיף', 'לא מתעדכן'])} to add, ${gapsOf(mine, ['להסיר'])} to remove)`);
+  ok((await T('.progress')).replace(/\s+/g, ' ').includes(`מתוך ${mineOpen}`) && (await T('#scope-note')).includes(String(open)), 'H5 the progress is of the filter, and a line says out of how many');
+  await page.click('#f-clear');
+  // ── M1: a search keeps what was typed, spaces included ──
+  const twoWords = gapStudents.find((n) => n.includes(' '));
+  await page.click('#f-q');
+  await page.keyboard.type(twoWords, { delay: 5 });
+  ok((await page.inputValue('#f-q')) === twoWords && await lessons() > 0, 'M1 a full name with a space can be typed into the search: ' + (await page.inputValue('#f-q')));
+  await page.click('#f-clear');
+  // ── M9: an opened list stays open when a lesson is marked ──
+  const firstCard = page.locator('article.lesson').first();
+  if (await firstCard.locator('details').count()) {
+    await firstCard.locator('summary').first().click();
+    await firstCard.locator('button:has-text("סמן כטופל"), button:has-text("טופל ✓")').first().click();
+    ok(await page.locator('article.lesson').first().locator('details').first().evaluate((d) => d.open), 'M9 the list opened in a card is still open after the card was marked');
+    await page.locator('article.lesson').first().locator('button:has-text("סמן כטופל"), button:has-text("טופל ✓")').first().click();   // and back
+  }
+  // ── M5: nothing runs off the side of a phone screen ──
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.check('#f-ok');
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'M5 at phone width the gaps screen does not scroll sideways');
+  await page.uncheck('#f-ok');
+  await page.setViewportSize({ width: 1360, height: 900 });
+
+  // ── H6: the Excel is of the report on this screen, whatever the engine did since ──
+  await page.evaluate(() => call('demo_json', '2026-05-03', '2026-05-03'));       // another tab of the local app made a report
+  const [dl3] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.click('#btn-export')]);
+  await dl3.saveAs(path.join(TMP, 'stale.xlsx'));
+
+  // ── H1: a date range with no lesson in it is refused, not reported as "no gaps" ──
+  await page.click('#nav a[data-route=home]');
+  await page.waitForSelector('.home');
+  await page.check('#use-range');
+  // ── M2: the date field is not replaced while it is typed into ──
+  await page.evaluate(() => { document.querySelector('#d-from').mark = 1; });
+  await page.fill('#d-from', '2030-01-01');
+  await page.dispatchEvent('#d-from', 'change');
+  ok(await page.evaluate(() => document.querySelector('#d-from').mark === 1 && S.from === '2030-01-01' && !S.result), 'M2 a typed date is taken without redrawing the field under the fingers');
+  await page.fill('#d-to', '2030-01-05');
+  await page.dispatchEvent('#d-to', 'change');
+  await page.click('#btn-run');
+  await page.waitForFunction(() => !document.querySelector('#error').hidden, null, { timeout: 30000 });
+  ok((await page.textContent('#error')).includes('אין אף שיעור') && (await page.textContent('#error')).includes('03.05.2026'), 'H1 an empty date range is refused: ' + (await page.textContent('#error')).slice(0, 90));
+  ok(await page.isVisible('.home') && await page.evaluate(() => !S.result), 'H1 and no "no gaps" report is shown');
+  await page.click('#nav a[data-route=config]');
+  await page.waitForFunction(() => S.route === 'config');
+  ok(await page.isHidden('#error'), 'M11 the error does not follow to another screen');
+  await page.click('#nav a[data-route=home]');
+  await page.waitForSelector('.home');
+  await page.uncheck('#use-range');
+
+  // ── M8: files that were not taken are named ──
+  await drop([mem('darush.xlsx', DARUSH_NAME), mem('export.xlsx'), { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }]);
+  await page.waitForFunction(() => !document.querySelector('#toast').hidden && document.querySelector('#toast').textContent.includes('notes.txt'), null, { timeout: 30000 });
+  ok(await page.evaluate(() => S.files.darush && S.files.yitzua && true), 'M8 a file that is not xlsx is said by name, and the two xlsx files are taken');
+  await drop([{ name: 'old.xls', mimeType: 'application/vnd.ms-excel', buffer: Buffer.from('x') }]);
+  ok((await page.textContent('#error')).includes('xls'), 'M8 an old xls file gets its own explanation');
+
+  // ── H4: names paired by a similar spelling are asked about, once ──
+  await upload(mem('sim_darush.xlsx'), mem('sim_export.xlsx'));
+  await idle(`S.result && location.hash === '#gaps'`);
+  const sim = await T('#similar');
+  ok(sim.includes('הילה שגיא') && sim.includes('הילי שגיא'), 'H4 a panel names the two spellings that were paired');
+  ok(!(await T('#empty')).includes('זהים'), 'H4 lessons paired by a similar spelling are not called identical: ' + (await T('#empty')).trim().slice(0, 60));
+  await page.locator('#similar button:has-text("הצגת השיעורים")').click();
+  ok(await lessons() === 1 && (await page.textContent('article.lesson')).includes('איות דומה'), 'H4 its lesson can be opened from the panel, and says why');
+  await page.locator('#similar button:has-text("אותו תלמיד")').click();
+  ok(await page.locator('#similar').count() === 0, 'H4 "the same student" settles it');
+  await page.reload();
+  await page.waitForSelector('.engine.ready', { timeout: 150000 });
+  // ── L14: after a reload the last report is one press away ──
+  ok((await T('#last-report')).includes('10.05'), 'L14 the home screen offers the last report after a reload');
+  await page.click('#btn-last');
+  await page.waitForSelector('#view .head');
+  ok(await page.locator('#similar').count() === 0, 'H4 and the answer is remembered in this browser');
+  // ── M4: the settings screen shows the roster in force, not the one frozen in a saved report ──
+  await page.evaluate(() => { S.result = { ...S.result, roster: { math: ['זזז'], eng: [], former: {} } }; });
+  await page.click('#nav a[data-route=config]');
+  await page.waitForSelector('#view .head');
+  ok(!(await page.textContent('#view')).includes('זזז') && (await page.textContent('#view')).includes('יניב'), 'M4 settings show the roster the engine uses now');
+  // ── M10: deleting from the history takes two presses ──
+  await page.click('#nav a[data-route=history]');
+  await page.waitForSelector('.hist-item');
+  const kept = await page.locator('.hist-item').count();
+  await page.locator('.hist-item').first().locator('[data-del]').click();
+  ok(await page.locator('.hist-item').count() === kept && (await page.locator('.hist-item').first().locator('[data-del]').textContent()).includes('שוב'), 'M10 one press on "delete" only asks');
+  await page.locator('.hist-item').first().locator('[data-del]').click();
+  ok(await page.locator('.hist-item').count() === kept - 1, 'M10 the second press deletes');
+
   // ── a broken file ──
   await page.click('#nav a[data-route=home]');
   await page.waitForSelector('.home');
@@ -373,9 +493,11 @@ d = open(tmp + '/darush.xlsx', 'rb').read(); y = open(tmp + '/export.xlsx', 'rb'
 with contextlib.redirect_stdout(io.StringIO()):
     web_api.analyze(d, y, sys.argv[2]); full = web_api.report_xlsx()
     web_api.analyze(d, y, sys.argv[2], '2026-05-03', '2026-05-04'); narrow = web_api.report_xlsx('2026-05-03', '2026-05-04')
-print(cells(tmp + '/full.xlsx') == cells(io.BytesIO(full)), cells(tmp + '/narrow.xlsx') == cells(io.BytesIO(narrow)))
+print(cells(tmp + '/full.xlsx') == cells(io.BytesIO(full)), cells(tmp + '/narrow.xlsx') == cells(io.BytesIO(narrow)),
+      cells(tmp + '/stale.xlsx') == cells(io.BytesIO(full)))
 `, TMP, DARUSH_NAME).trim();
-  ok(same === 'True True', 'downloaded Excel (full and narrowed) is cell-for-cell the native report');
+  ok(same.startsWith('True True'), 'downloaded Excel (full and narrowed) is cell-for-cell the native report');
+  ok(same.endsWith(' True'), 'H6 after the engine made another report, the Excel is still the report on the screen');
   ok(errors.length === 0, 'no script errors on the page' + (errors.length ? ': ' + errors[0] : ''));
 
   fs.rmSync(TMP, { recursive: true, force: true });

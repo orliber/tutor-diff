@@ -72,7 +72,8 @@
    "in_darush": true,
    "shared_with": null,
    "header": "אביבית - ירקון",
-   "hidden": false
+   "hidden": false,
+   "verify": false
   },
   {
    "id": "2026-05-03|יניב|16:00",
@@ -130,7 +131,8 @@
    "in_darush": true,
    "shared_with": null,
    "header": "יניב - צורן",
-   "hidden": false
+   "hidden": false,
+   "verify": false
   },
   {
    "id": "2026-05-03|שירי|16:00",
@@ -188,7 +190,8 @@
    "in_darush": true,
    "shared_with": null,
    "header": "שירי - זום",
-   "hidden": false
+   "hidden": false,
+   "verify": false
   },
   {
    "id": "2026-05-03|ינון|17:00",
@@ -246,7 +249,8 @@
    "in_darush": false,
    "shared_with": null,
    "header": "ינון - גאולים",
-   "hidden": false
+   "hidden": false,
+   "verify": false
   },
   {
    "id": "2026-05-03|יניב|17:30",
@@ -304,7 +308,8 @@
    "in_darush": true,
    "shared_with": null,
    "header": "יניב - צורן",
-   "hidden": false
+   "hidden": false,
+   "verify": false
   },
   {
    "id": "2026-05-03|נגה|18:00",
@@ -351,7 +356,8 @@
    "in_darush": true,
    "shared_with": null,
    "header": "נגה - זום",
-   "hidden": false
+   "hidden": false,
+   "verify": false
   },
   {
    "id": "2026-05-04|סיגל|15:00",
@@ -398,7 +404,8 @@
    "in_darush": true,
    "shared_with": null,
    "header": "סיגל - תל מונד",
-   "hidden": false
+   "hidden": false,
+   "verify": false
   },
   {
    "id": "2026-05-04|יניב|16:00",
@@ -460,7 +467,8 @@
    "in_darush": true,
    "shared_with": null,
    "header": "יניב - צורן",
-   "hidden": false
+   "hidden": false,
+   "verify": false
   },
   {
    "id": "2026-05-04|סיגל|16:30",
@@ -496,7 +504,8 @@
    "in_darush": true,
    "shared_with": null,
    "header": "סיגל - תל מונד",
-   "hidden": false
+   "hidden": false,
+   "verify": false
   },
   {
    "id": "2026-05-04|גל|17:20",
@@ -565,7 +574,8 @@
    "in_darush": true,
    "shared_with": null,
    "header": "גל - אלתרמן",
-   "hidden": false
+   "hidden": false,
+   "verify": false
   },
   {
    "id": "2026-05-04|יניב|18:00",
@@ -616,7 +626,8 @@
    "in_darush": true,
    "shared_with": null,
    "header": "יניב - צורן",
-   "hidden": false
+   "hidden": false,
+   "verify": false
   },
   {
    "id": "2026-05-04|שיר|19:00",
@@ -663,7 +674,8 @@
    "in_darush": false,
    "shared_with": null,
    "header": "שיר - זום",
-   "hidden": false
+   "hidden": false,
+   "verify": false
   },
   {
    "id": "2026-05-05|אדיר|14:00",
@@ -723,7 +735,8 @@
     "אלעד"
    ],
    "header": "אדיר ואלעד - כפר יונה",
-   "hidden": false
+   "hidden": false,
+   "verify": false
   },
   {
    "id": "2026-05-05|ינון|15:30",
@@ -770,7 +783,8 @@
    "in_darush": true,
    "shared_with": null,
    "header": "ינון - גאולים",
-   "hidden": false
+   "hidden": false,
+   "verify": false
   },
   {
    "id": "2026-05-05|ניצן|16:00",
@@ -817,7 +831,8 @@
    "in_darush": true,
    "shared_with": null,
    "header": "ניצן - רופין",
-   "hidden": false
+   "hidden": false,
+   "verify": false
   },
   {
    "id": "2026-05-06|אביבית|15:00",
@@ -875,7 +890,8 @@
    "in_darush": true,
    "shared_with": null,
    "header": "אביבית - ירקון",
-   "hidden": false
+   "hidden": false,
+   "verify": false
   },
   {
    "id": "2026-05-06|סיגל|15:00",
@@ -922,7 +938,8 @@
    "in_darush": true,
    "shared_with": null,
    "header": "סיגל - תל מונד חולה התבטל",
-   "hidden": false
+   "hidden": false,
+   "verify": false
   },
   {
    "id": "2026-05-06|רותם|16:00",
@@ -969,7 +986,8 @@
    "in_darush": false,
    "shared_with": null,
    "header": "רותם - חגור",
-   "hidden": false
+   "hidden": false,
+   "verify": false
   },
   {
    "id": "2026-05-06|שיר|17:00",
@@ -1016,7 +1034,8 @@
    "in_darush": true,
    "shared_with": null,
    "header": "שיר - זום",
-   "hidden": false
+   "hidden": false,
+   "verify": false
   },
   {
    "id": "2026-05-07|אדיר|14:00",
@@ -1063,7 +1082,8 @@
    "in_darush": true,
    "shared_with": null,
    "header": null,
-   "hidden": true
+   "hidden": true,
+   "verify": false
   },
   {
    "id": "2026-05-07|יניב|16:00",
@@ -1121,7 +1141,8 @@
    "in_darush": true,
    "shared_with": null,
    "header": null,
-   "hidden": true
+   "hidden": true,
+   "verify": false
   }
  ],
  "tutors": [
@@ -1364,7 +1385,8 @@
   "only_darush": 1,
   "not_compared": 2,
   "after_schedule": 2,
-  "open_lessons": 13
+  "open_lessons": 13,
+  "verify": 0
  },
  "filled_until": "2026-05-06",
  "policy": {
@@ -1372,7 +1394,9 @@
   "empty_past_column": "check",
   "after_schedule": "group",
   "shared_column": "by_darush",
-  "first_name_branch_word": "keep"
+  "first_name_branch_word": "keep",
+  "pair_lessons": "roster",
+  "similar_spelling": "verify"
  },
  "accounting": {
   "darush_lessons": 18,

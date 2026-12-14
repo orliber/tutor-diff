@@ -614,7 +614,7 @@ class TestTimeMarkers(unittest.TestCase):
         self.assertTrue(be.is_time_marker('13:30 - שיעור השלמה'))
 
     def test_plain_student_name_is_not_time_marker(self):
-        self.assertFalse(be.is_time_marker('יהל בכורי'))
+        self.assertFalse(be.is_time_marker('דנה לביא'))
 
     def test_dt_time_object_as_actual_cell_value(self):
         wb1 = make_darush_wb([
@@ -2802,6 +2802,23 @@ class TestLedgerAndAccounting(unittest.TestCase):
     def test_debris_only_slots_are_accounted_as_ignored_on_both_sides(self):
         wb1 = make_darush_wb([
             {'date': D1, 'tutor': 'יניב כהן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי'), ('T', '18:00'), ('S', 'כפר יונה')]},
+        ])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': H1, 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', '16:00'), ('S', 'דני לוי'), ('T', '19:00'), ('S', 'כפר יונה')]},
+        ]}])
+        res = be.compare(wb1, wb2)
+        self.assertEqual(self._statuses(res), [('יניב', '16:00', 'match'), ('יניב', '18:00', 'ignored'),
+                                              ('יניב', '19:00', 'ignored')])
+        self.assertEqual((res.accounting['ignored_darush'], res.accounting['ignored_yitzua']), (1, 1))
+        self.assertTrue(res.accounting['balanced'])
+        self.assertEqual((res.differences, res.missing_darush_sessions), ([], []))
+
+    def test_a_formula_left_in_a_student_row_is_not_a_lesson(self):
+        # '=counta(B1:B9)' shown as text under a time: nothing to compare, nothing to report
+        wb1 = make_darush_wb([
+            {'date': D1, 'tutor': 'יניב כהן',
              'rows': [('T', '16:00'), ('S', 'דני לוי'), ('T', '18:00'), ('S', '=counta(B1:B9)')]},
         ])
         wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
@@ -2809,9 +2826,7 @@ class TestLedgerAndAccounting(unittest.TestCase):
              'rows': [('T', '16:00'), ('S', 'דני לוי'), ('T', '19:00'), ('S', '=counta(A1:A9)')]},
         ]}])
         res = be.compare(wb1, wb2)
-        self.assertEqual(self._statuses(res), [('יניב', '16:00', 'match'), ('יניב', '18:00', 'ignored'),
-                                              ('יניב', '19:00', 'ignored')])
-        self.assertEqual((res.accounting['ignored_darush'], res.accounting['ignored_yitzua']), (1, 1))
+        self.assertEqual(self._statuses(res), [('יניב', '16:00', 'match')])
         self.assertTrue(res.accounting['balanced'])
         self.assertEqual((res.differences, res.missing_darush_sessions), ([], []))
 
@@ -2916,6 +2931,342 @@ class TestMovedStudent(unittest.TestCase):
                           ('יניב כהן', DT1, '18:00', 'להוסיף', 'עידו ברק')])
 
 
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Deep review: pairing of names and lessons, headers, and cells that used to be
+# dropped without a word. Every case here was a false "להסיר"/"להוסיף" or a lost gap.
+# ═══════════════════════════════════════════════════════════════════════════════
+
+def _d(*cols):
+    return make_darush_wb([{'date': d, 'tutor': tu, 'rows': rows} for d, tu, rows in cols])
+
+def _y(*cols):
+    out = []
+    for c in cols:
+        spec = {'day_header': c[0], 'tutor_loc': c[1], 'rows': c[2]}
+        if len(c) > 3: spec['row3'] = c[3]
+        out.append(spec)
+    return make_yitzua_wb([{'name': 'week', 'columns': out}])
+
+import contextlib as _ctx
+from datetime import date
+from build_excel import session_explain
+
+@_ctx.contextmanager
+def _policy(**kw):
+    saved = {k: be.POLICY[k] for k in kw}
+    be.POLICY.update(kw)
+    try: yield
+    finally: be.POLICY.update(saved)
+
+@_ctx.contextmanager
+def _roster(math=(), eng=()):
+    m, e = set(be.MATH_TUTORS), set(be.ENG_TUTORS)
+    be.MATH_TUTORS |= set(math); be.ENG_TUTORS |= set(eng)
+    try: yield
+    finally:
+        be.MATH_TUTORS.clear(); be.MATH_TUTORS.update(m); be.ENG_TUTORS.clear(); be.ENG_TUTORS.update(e)
+
+def _gaps(res):
+    return sorted((d['type'], d['student'], d['time']) for d in res.differences)
+
+def _statuses(res):
+    return sorted((s['time'], s['status']) for s in res.sessions)
+
+
+class TestNamePairingPrefersTheIdenticalName(unittest.TestCase):
+    def test_identical_name_wins_over_a_similar_one_listed_first(self):
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'נועה כץ'), ('S', 'נועה כהן')])),
+                  _y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'נועה כהן')])))
+        self.assertEqual(_gaps(res), [('להסיר', 'נועה כץ', '16:00')])
+
+    def test_siblings_keep_their_own_attendance_in_any_row_order(self):
+        d = _d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'יואב בירן', GREEN), ('S', 'יובל בירן', RED)]))
+        for rows in ([('S', 'יובל בירן', GREEN), ('S', 'יואב בירן', RED)],
+                     [('S', 'יואב בירן', RED), ('S', 'יובל בירן', GREEN)]):
+            res = run(d, _y((H1, 'יניב - צורן', [('T', '16:00')] + rows)))
+            self.assertEqual(_gaps(res), [('לסמן באדום', 'יואב בירן', '16:00'),
+                                          ('לסמן בירוק', 'יובל בירן', '16:00')], rows)
+
+    def test_a_typo_takes_the_closest_name_not_the_first(self):
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'נועה כהנא'), ('S', 'נועה כהן')])),
+                  _y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'נועה כהןן')])))
+        self.assertEqual(_gaps(res), [('להסיר', 'נועה כהנא', '16:00')])
+
+    def test_a_bare_first_name_with_two_candidates_is_not_paired_with_the_first(self):
+        for order in (['נועה גבע', 'נועה כהן'], ['נועה כהן', 'נועה גבע']):
+            res = run(_d((D1, 'יניב כהן', [('T', '16:00')] + [('S', n) for n in order])),
+                      _y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'נועה')])))
+            self.assertEqual(sorted(g[:2] for g in _gaps(res)),
+                             [('להוסיף', 'נועה'), ('להסיר', 'נועה גבע'), ('להסיר', 'נועה כהן')], order)
+
+    def test_a_bare_first_name_with_one_candidate_is_still_paired(self):
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'נועה גבע'), ('S', 'דן רז')])),
+                  _y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'נועה'), ('S', 'דן רז')])))
+        self.assertEqual(_gaps(res), [])
+        self.assertEqual([x['name_match'] for x in res.sessions[0]['students'] if x['name'] == 'נועה'],
+                         ['first_name'])
+
+    def test_two_students_told_apart_by_a_surname_initial_stay_two(self):
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'נועה בלום', GREEN), ('S', 'נועה דיין', RED)])),
+                  _y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'נועה ב', GREEN), ('S', 'נועה ד', RED)])))
+        self.assertEqual(_gaps(res), [])
+        self.assertEqual(len(res.sessions[0]['students']), 2)
+
+    def test_the_same_student_typed_twice_is_still_one(self):
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'נועה בלום')])),
+                  _y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'נועה בלום'), ('S', 'נועה בלום')])))
+        self.assertEqual(_gaps(res), [])
+
+    def test_a_pairing_by_similar_spelling_is_told_to_the_reader(self):
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'הילי שגיא'), ('S', 'דן רז')])),
+                  _y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'הילה שגיא'), ('S', 'דן רז')])))
+        sx = res.sessions[0]
+        self.assertTrue(sx.get('verify'))
+        self.assertIn('הילה שגיא', session_explain(sx)); self.assertIn('הילי שגיא', session_explain(sx))
+        note = [n for n in res.notices if n['kind'] == 'similar_names']
+        self.assertEqual([(p['name'], p['darush_name'], p['lessons']) for p in note[0]['pairs']],
+                         [('הילה שגיא', 'הילי שגיא', 1)])
+        # a vowel letter in the surname, or a second surname left out, is the same student
+        for a, b in (('דנה כהן', 'דנה כוהן'), ('דנה שטיין', 'דנה שטין'), ('דנה לוי', 'דנה לוי כהן')):
+            res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', b)])),
+                      _y((H1, 'יניב - צורן', [('T', '16:00'), ('S', a)])))
+            self.assertEqual((_gaps(res), bool(res.sessions[0].get('verify'))), ([], False), (a, b))
+            self.assertFalse([n for n in res.notices if n['kind'] == 'similar_names'])
+        # a different first name can always be another person
+        for a, b in (('מיכל אברהם', 'מיכאל אברהם'), ('יואב בירן', 'יובל בירן')):
+            res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', b)])),
+                      _y((H1, 'יניב - צורן', [('T', '16:00'), ('S', a)])))
+            self.assertTrue(res.sessions[0].get('verify'), (a, b))
+        # a mark or a space is not a different spelling
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'דן רז')])),
+                  _y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'דן  רז.')])))
+        self.assertFalse(res.sessions[0].get('verify'))
+
+
+class TestSubstituteAndHeaderSpellings(unittest.TestCase):
+    ROWS = [('T', '16:00'), ('S', 'אלון בר'), ('S', 'בני גור')]
+
+    def test_substitute_header_in_the_masculine(self):
+        for hdr in ('דן מחליף את יניב - צורן', 'דנה מחליפה את יניב - צורן', 'דן צורן - מחליף את יניב'):
+            res = run(_d((D1, 'יניב כהן', self.ROWS)), _y((H1, hdr, self.ROWS)))
+            self.assertEqual((_gaps(res), _statuses(res)), ([], [('16:00', 'match')]), hdr)
+
+    def test_hidden_mark_or_hyphenated_first_name_in_the_header(self):
+        for hdr, full in (('יניב‏ - צורן', 'יניב כהן'), ('לי-אור - צורן', 'לי-אור כהן'),
+                          ('לי-אור-צורן', 'לי-אור כהן')):
+            rows_y = [('T', '16:10')] + self.ROWS[1:]
+            res = run(_d((D1, full, self.ROWS)), _y((H1, hdr, rows_y)))
+            self.assertEqual(_gaps(res), [], hdr)
+            self.assertEqual([s['tutor'] for s in res.sessions], [full], hdr)
+
+    def test_header_merged_over_two_columns(self):
+        wb = _y((H1, 'יניב - זום', [('T', '16:00'), ('S', 'אלון בר')]),
+                (None, '', [('T', '17:00'), ('S', 'דוד טל'), ('S', 'הדס זיו')]))
+        ws = wb['week']; ws.cell(2, 2).value = None; ws.merge_cells('A2:B2')
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר')])), wb)
+        self.assertEqual(sorted(m['time'] for m in res.missing_darush_sessions), ['17:00'])
+
+    def test_a_column_with_lessons_and_no_header_is_reported(self):
+        wb = _y((H1, 'יניב - זום', [('T', '16:00'), ('S', 'אלון בר')]),
+                (None, '', [('T', '17:00'), ('S', 'דוד טל'), ('S', 'הדס זיו')]))
+        wb['week'].cell(2, 2).value = None
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר')])), wb)
+        self.assertTrue(any('ללא שם מתרגל' in n['text'] and 'B' in n['text'] for n in res.notices))
+        wb1 = _d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר')]), (None, 'x', [('T', '17:00'), ('S', 'דוד טל')]))
+        wb1.active.cell(2, 2).value = None
+        res = run(wb1, _y((H1, 'יניב - זום', [('T', '16:00'), ('S', 'אלון בר')])))
+        self.assertTrue(any('דרוש תיקון' in n['text'] and 'ללא שם מתרגל' in n['text'] for n in res.notices))
+
+    def test_a_note_column_without_header_is_not_reported(self):
+        wb = _y((H1, 'יניב - זום', [('T', '16:00'), ('S', 'אלון בר')]),
+                (None, '', [('S', 'להביא דפי עבודה', None), ('S', 'חדר 3', None)]))
+        wb['week'].cell(2, 2).value = None
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר')])), wb)
+        self.assertFalse(any('ללא שם מתרגל' in n['text'] for n in res.notices))
+
+    def test_day_header_that_is_a_formula_is_reported(self):
+        wb = _y((H1, 'יניב - צורן', self.ROWS), ('=A1+1', 'יניב - צורן', [('T', '16:00'), ('S', 'גדי חן')]))
+        res = run(_d((D1, 'יניב כהן', self.ROWS), (D2, 'יניב כהן', [('T', '16:00'), ('S', 'גדי חן')])), wb)
+        self.assertEqual(_gaps(res), [])
+        self.assertTrue(any('=A1+1' in n['text'] for n in res.notices))
+
+
+class TestTimeCellsThatWereNotRead(unittest.TestCase):
+    D = [('T', '15:00'), ('S', 'אלון בר'), ('S', 'בני גור'), ('T', '16:30'), ('S', 'גדי חן'), ('S', 'דוד טל')]
+
+    def _with(self, cell):
+        rows = [('T', '15:00'), ('S', 'אלון בר'), ('S', 'בני גור'), ('T', cell), ('S', 'גדי חן'), ('S', 'דוד טל')]
+        return run(_d((D1, 'יניב כהן', self.D)), _y((H1, 'יניב - צורן', rows)))
+
+    def test_time_typed_with_a_dot_and_stored_as_a_number(self):
+        res = self._with(16.3)
+        self.assertEqual((_gaps(res), _statuses(res)), ([], [('15:00', 'match'), ('16:30', 'match')]))
+
+    def test_time_followed_by_a_long_note(self):
+        for cell in ('16:30-18:00 אנגלית קבוצה חדשה', '16:30:00 שיעור השלמה לקבוצה של יום שלישי שעבר, נא לעדכן'):
+            res = self._with(cell)
+            self.assertEqual((_gaps(res), _statuses(res)), ([], [('15:00', 'match'), ('16:30', 'match')]), cell)
+
+    def test_a_bare_number_or_formula_between_lessons_is_reported_not_swallowed(self):
+        for cell in (16, '16', 18.0, '=A4+TIME(1,30,0)'):
+            res = self._with(cell)
+            shown = str(cell) if isinstance(cell, str) else str(int(cell))
+            self.assertTrue(any(shown in n['text'] for n in res.notices), cell)
+
+    def test_a_count_formula_under_the_names_changes_nothing(self):
+        rows = [('T', '15:00'), ('S', 'אלון בר'), ('S', 'בני גור'), ('S', '=COUNTA(A5:A6)', None)]
+        res = run(_d((D1, 'יניב כהן', self.D[:3])), _y((H1, 'יניב - צורן', rows)))
+        self.assertEqual((_gaps(res), _statuses(res)), ([], [('15:00', 'match')]))
+
+    def test_a_student_cell_that_mentions_an_hour_is_a_student(self):
+        d = _d((D1, 'יניב כהן', [('T', '17:00'), ('S', 'אלון בר'), ('S', 'בני גור'), ('S', 'גדי חן'), ('S', 'דוד טל')]))
+        for cell in ('בני גור (מגיע ב17:15)', 'בני גור (17:30)', 'בני גור - 17:15', 'בני גור 17:15'):
+            res = run(d, _y((H1, 'יניב - צורן', [('T', '17:00'), ('S', 'אלון בר'), ('S', cell, GREEN),
+                                                 ('S', 'גדי חן'), ('S', 'דוד טל')])))
+            self.assertEqual((_gaps(res), _statuses(res)), ([], [('17:00', 'match')]), cell)
+
+    def test_branch_or_subject_before_the_time_is_still_a_time(self):
+        for cell in ('צורן- 16:30', 'זום 16:30', 'זום רופין 16:30', 'מתמטיקה 16:30', '16:30 - שיעור השלמה',
+                     '16:30 קבוצה ב', '16:30- רופין'):
+            res = self._with(cell)
+            self.assertEqual(_statuses(res), [('15:00', 'match'), ('16:30', 'match')], cell)
+            self.assertEqual([g for g in _gaps(res) if g[0] in ('להוסיף', 'להסיר')], [], cell)
+
+
+class TestLessonsArePairedByTheirStudents(unittest.TestCase):
+    A = [('S', 'אלון בר'), ('S', 'בני גור')]
+    C = [('S', 'גדי חן'), ('S', 'דוד טל')]
+
+    def _run(self, sys_rows, sch_rows):
+        return run(_d((D1, 'יניב כהן', sys_rows)), _y((H1, 'יניב - צורן', sch_rows)))
+
+    def test_the_closer_clock_does_not_beat_the_right_students(self):
+        res = self._run([('T', '15:00')] + self.A + [('T', '15:30')] + self.C,
+                        [('T', '15:20')] + self.A + [('T', '15:50')] + self.C)
+        self.assertEqual([g for g in _gaps(res) if g[0] in ('להוסיף', 'להסיר')], [])
+        self.assertEqual(res.missing_darush_sessions, [])
+
+    def test_a_schedule_written_half_an_hour_early(self):
+        res = self._run([('T', '16:30')] + self.A + [('T', '17:00')] + self.C,
+                        [('T', '16:00')] + self.A + [('T', '16:30')] + self.C)
+        self.assertEqual([g for g in _gaps(res) if g[0] in ('להוסיף', 'להסיר')], [])
+        self.assertEqual({d.get('darush_time') for d in res.differences} - {None}, set())
+        self.assertEqual(sorted((s['time'], s['darush_time']) for s in res.sessions),
+                         [('16:00', '16:30'), ('16:30', '17:00')])
+
+    def test_the_lesson_with_the_students_takes_the_system_lesson(self):
+        res = self._run([('T', '16:30')] + self.C, [('T', '16:00')] + self.A + [('T', '16:20')] + self.C)
+        self.assertEqual([g for g in _gaps(res) if g[0] == 'להסיר'], [])
+        self.assertEqual([(m['time'], sorted(m['students'])) for m in res.missing_darush_sessions],
+                         [('16:00', ['אלון בר', 'בני גור'])])
+
+    def test_the_same_hour_with_shared_students_is_never_given_away(self):
+        res = self._run([('T', '16:00'), ('S', 'אלון בר'), ('S', 'גדי חן'), ('T', '16:30')] + self.C,
+                        [('T', '16:00'), ('S', 'אלון בר'), ('S', 'גדי חן'), ('S', 'דוד טל')])
+        self.assertEqual([g for g in _gaps(res) if g[2] == '16:00'], [('להוסיף', 'דוד טל', '16:00')])
+        self.assertEqual(sorted((s['time'], s['status']) for s in res.sessions),
+                         [('16:00', 'gaps'), ('16:30', 'only_darush')])
+
+    def test_the_clock_decides_when_the_students_do_not(self):
+        with _policy(pair_lessons='clock'):
+            res = self._run([('T', '16:30')] + self.A + [('T', '17:00')] + self.C,
+                            [('T', '16:00')] + self.A + [('T', '16:30')] + self.C)
+            self.assertEqual(len([g for g in _gaps(res) if g[0] == 'להסיר']), 4)
+
+
+class TestThingsThatUsedToVanish(unittest.TestCase):
+    def test_names_without_a_time_under_a_new_or_former_tutor(self):
+        rows = [('S', 'גדי חן'), ('S', 'דוד טל'), ('S', 'הדס זיו')]
+        for hdr in ('רותם - זום', 'דקל - זום'):
+            res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר')])),
+                      _y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'אלון בר')]), (None, hdr, rows)))
+            self.assertEqual([e['kind'] for e in res.empty_sessions], ['timeless_names'], hdr)
+            self.assertEqual(sorted(res.empty_sessions[0]['students']), ['גדי חן', 'דוד טל', 'הדס זיו'])
+            self.assertTrue(res.accounting['balanced'])
+
+    def test_a_single_unmarked_note_under_an_unknown_header_is_still_nothing(self):
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר')])),
+                  _y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'אלון בר')]),
+                     (None, 'תזכורות - זום', [('S', 'להביא מחשבון', None)])))
+        self.assertEqual(res.empty_sessions, [])
+
+    # A single cell in row 3 (where the first time cell normally is), with nothing but a time
+    # cell or nothing at all under it, used to be read as a note and dropped — whatever it was.
+    @staticmethod
+    def _row3(wb, col, text, fill=None):
+        cell = wb.worksheets[0].cell(3, col, text)
+        if fill: _apply_rows(wb.worksheets[0], col, 3, [('S', text, fill)])
+        return wb
+
+    def test_a_lone_row3_cell_coloured_as_attendance_is_a_student_not_a_note(self):
+        for colour in (RED, GREEN):
+            wy = self._row3(_y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'אלון בר')]), (None, 'קרן - זום', [])),
+                            2, 'גיא מור', colour)
+            res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר')])), wy)
+            self.assertEqual([(e['kind'], sorted(e['students'])) for e in res.empty_sessions],
+                             [('timeless_names', ['גיא מור'])])
+            self.assertTrue(res.accounting['balanced'])
+
+    def test_a_lone_coloured_row3_cell_above_a_time_cell_is_kept_too(self):
+        wy = self._row3(_y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'אלון בר')])), 1, 'גיא מור', GREEN)
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר')])), wy)
+        self.assertIn('גיא מור', [n for e in res.empty_sessions for n in e['students']]
+                      + [st['name'] for sx in res.sessions for st in sx['students']])
+
+    def test_a_lone_uncoloured_row3_cell_that_names_a_student_of_that_day_is_said(self):
+        # it stays a note (one uncoloured name must not turn the rest of a lesson into
+        # "to remove"), but it is not passed over in silence
+        wy = self._row3(_y((H1, 'יניב - צורן', [])), 1, 'גיא מור')
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר'), ('S', 'גיא מור')])), wy)
+        self.assertEqual(_gaps(res), [])
+        self.assertEqual([sx['status'] for sx in res.sessions], ['not_compared'])
+        self.assertTrue(any('גיא מור' in n['text'] and 'כהערה' in n['text'] for n in res.notices), res.notices)
+
+    def test_a_coloured_row3_cell_with_a_student_and_an_hour_is_a_student(self):
+        # it used to be taken for the first time cell of the column, and the student was gone
+        wy = self._row3(_y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'אלון בר')]), (None, 'קרן - זום', [])),
+                        2, 'גיא מור השלמה ב 13:15', RED)
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר')])), wy)
+        self.assertTrue(any('גיא מור' in n for e in res.empty_sessions for n in e['students'])
+                        or any('גיא מור' in st['name'] for sx in res.sessions for st in sx['students']), res.empty_sessions)
+
+    def test_a_coloured_to_do_line_in_row3_is_still_a_note(self):
+        wy = self._row3(_y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'אלון בר')])), 1, 'לבדוק מי הפסיד בשבוע שעבר ולשבץ', GREEN)
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר')])), wy)
+        self.assertEqual(res.empty_sessions, [])
+        self.assertEqual(_statuses(res), [('16:00', 'match')])
+
+    def test_a_lone_uncoloured_row3_note_stays_a_silent_note(self):
+        wy = self._row3(_y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'אלון בר')])), 1, 'לא מלמד היום')
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר')])), wy)
+        self.assertEqual(_gaps(res), [])
+        self.assertFalse(any('לא מלמד' in n['text'] for n in res.notices))
+
+    def test_not_in_system_note_on_a_student_who_is_in_the_schedule(self):
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר'), ('S', 'בני גור (לא נכנס למערכת)')])),
+                  _y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'אלון בר'), ('S', 'בני גור')])))
+        self.assertEqual(_gaps(res), [('לא מתעדכן', 'בני גור', '16:00')])
+
+    def test_subject_written_only_in_the_system_file(self):
+        with _roster(math={'ניצן'}, eng={'ניצן'}):
+            res = run(_d((D1, 'ניצן לוי', [('T', '16:00 אנגלית'), ('S', 'אלון בר'), ('S', 'בני גור')])),
+                      _y((H1, 'ניצן - צורן', [('T', '16:00'), ('S', 'אלון בר')])))
+        self.assertEqual({d['subject'] for d in res.differences}, {'אנגלית'})
+        self.assertEqual(res.sessions[0]['subject'], 'אנגלית')
+
+    def test_schedule_lessons_next_to_the_period_are_mentioned_when_no_period_was_given(self):
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר')])),
+                  _y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'אלון בר')]),
+                     (H2, 'יניב - צורן', [('T', '16:00'), ('S', 'גדי חן')])))
+        self.assertTrue(any('11.05.2026' in n['text'] and 'מחוץ' in n['text'] for n in res.notices))
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר')])),
+                  _y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'אלון בר')]),
+                     (H2, 'יניב - צורן', [('T', '16:00'), ('S', 'גדי חן')])),
+                  (date(2026, 5, 10), date(2026, 5, 11)))
+        self.assertFalse(any('מחוץ' in n['text'] for n in res.notices))
+        self.assertEqual([m['time'] for m in res.missing_darush_sessions], ['16:00'])
 
 if __name__ == '__main__':
     unittest.main()
@@ -3600,6 +3951,22 @@ class TestQA15ExcelBranchLegend(unittest.TestCase):
             self.assertEqual(ws.cell(row_of[branch], 4).fill.fgColor.rgb, data_fill[branch], branch)
 
 
+class TestExcelSheetIsEasyToWorkWith(TestQA15ExcelBranchLegend):
+    """The report is a long list that the office scrolls through and prints."""
+
+    def test_the_header_stays_in_view_while_scrolling(self):
+        ws = self._sheet()
+        self.assertEqual(ws.cell(3, 5).value, 'הערות')
+        self.assertEqual(ws.freeze_panes, 'A4')
+
+    def test_it_prints_one_page_wide_with_the_header_on_every_page(self):
+        ws = self._sheet()
+        self.assertTrue(ws.sheet_properties.pageSetUpPr.fitToPage)
+        self.assertEqual(ws.page_setup.fitToWidth, 1)
+        self.assertEqual(ws.page_setup.fitToHeight, 0)       # as many pages long as needed
+        self.assertEqual(ws.print_title_rows, '$1:$3')
+
+
 class TestQAStudentNamedLikeABranch(unittest.TestCase):
     """A student whose first name is a branch word (אסף, מתן, יצחק, עמי, עוז) used to be
     invisible in both files — so no gap of theirs could ever reach the report."""
@@ -3712,6 +4079,125 @@ class TestMarkedCellsAreNeverDroppedSilently(unittest.TestCase):
         res = run(wb1, wb2)
         self.assertEqual(res.differences, [])
         self.assertEqual(self._unread(res), [])
+
+
+class TestSmallTypingSlips(unittest.TestCase):
+    """A dot, a star, a bracket, a hidden character, a number in front of the name: none
+    of these is a different student, a different lesson time or a different day. Each
+    case here is something a person types without noticing; the shapes come from the
+    real schedules (the names are invented)."""
+
+    def _run(self, cell='דנה לוי', darush='דנה לוי', time='16:00', dtime='16:00',
+             day='יום ראשון 10.05.2026', ddate='10.05.2026'):
+        wb1 = make_darush_wb([{'date': ddate, 'tutor': 'יניב כהן',
+                               'rows': [('T', dtime), ('S', 'גיא מור'), ('S', darush)]}])
+        wb2 = make_yitzua_wb([{'name': 'שבוע1', 'columns': [
+            {'day_header': day, 'tutor_loc': 'יניב - צורן',
+             'rows': [('T', time), ('S', 'גיא מור'), ('S', cell)]}]}])
+        return run(wb1, wb2)
+
+    def _same(self, res, what):
+        self.assertEqual([(d['type'], d['student']) for d in res.differences], [], what)
+        self.assertEqual([sx['status'] for sx in res.sessions], ['match'], what)
+
+    MARKS = ['דנה לוי.', 'דנה לוי,', 'דנה לוי*', 'דנה לוי *', '*דנה לוי', 'דנה לוי!', 'דנה לוי:',
+             'דנה לוי;', 'דנה לוי-', 'דנה לוי -', '- דנה לוי', 'דנה לוי..', 'דנה לוי...',
+             '.דנה לוי', 'דנה, לוי', 'דנה. לוי', 'דנה לוי?', 'דנה לוי ??',
+             '"דנה לוי"', "'דנה לוי'", 'דנה לוי/', 'דנה לוי\\', 'דנה לוי_', 'דנה לוי #',
+             'דנה לוי +', 'דנה לוי =', 'דנה לוי <-', 'דנה לוי ->', 'דנה לוי •', '• דנה לוי',
+             'דנה לוי 🙂', 'דנה לוי ✓', 'דנה לוי v', 'דנה לוי x',
+             # a symbol that slipped INSIDE a word
+             'דנה לו:י', 'דנה ל)וי', 'ד(נה לוי', 'דנה ל*וי',
+             # brackets that were opened and never closed, or closed and never opened
+             'דנה לוי (', 'דנה לוי )', 'דנה לוי (ט', 'דנה לוי [חדשה]', 'דנה לוי {זמני}',
+             'דנה לוי (השלמה)', 'דנה לוי (ט) (עד סוף החודש)',
+             # a note after a dash
+             'דנה לוי - פרטי', 'דנה לוי -פרטי כפול', 'דנה לוי- פרטי', 'דנה לוי - נווה ירק* (יב 5)',
+             'דנה לוי - השלמה', 'דנה לוי-השלמה עם רון',
+             # the grade, in every way it gets typed
+             'דנה לוי - י"א', 'דנה לוי- י"ב', 'דנה לוי י"א', 'דנה לוי י״א', "דנה לוי ח'",
+             'דנה לוי-ח', 'דנה לוי—ט', 'דנה לוי–ט', 'דנה לוי ־ ט',
+             # numbering
+             '1. דנה לוי', '1) דנה לוי', '12. דנה לוי', '3 - דנה לוי',
+             # things nobody can see
+             'דנה לוי‏', '‏דנה לוי', 'דנה לוי‎', 'דנה לוי​', '﻿דנה לוי',
+             'דנה לוי', 'דנה  לוי', ' דנה לוי ', 'דנה\tלוי', 'דנה לוי\n', 'דנה\nלוי',
+             'דנה לויֿ', 'דַּנָה לֵוִי']
+
+    def test_a_stray_mark_is_not_a_different_student(self):
+        for cell in self.MARKS:
+            res = self._run(cell)
+            self._same(res, repr(cell))
+            # …and the report shows the name, not the slip
+            names = sorted(st['name'] for sx in res.sessions for st in sx['students'])
+            self.assertEqual(names, ['גיא מור', 'דנה לוי'], repr(cell))
+
+    def test_the_same_slip_on_the_system_side(self):
+        for cell in ('דנה לוי.', 'דנה לוי ', 'דנה  לוי', 'דנה לוי*', 'דנה לוי‏',
+                     'דנה לוי', 'דנה לוי (ט)'):
+            self._same(self._run(darush=cell), repr(cell))
+
+    def test_surname_first_is_the_same_student(self):
+        self._same(self._run('לוי דנה'), 'schedule')
+        self._same(self._run(darush='לוי דנה'), 'system')
+        self.assertTrue(be.names_match('לוי דנה', 'דנה לוי'))
+        self.assertFalse(be.names_match('לוי דנה', 'דנה כהן'))
+
+    def test_real_parts_of_a_name_are_kept(self):
+        for name, want in (("ג'ון סמית", "ג'ון סמית"), ('יואב בן-דוד', 'יואב בן-דוד'),
+                           ('שירה לי גולן', 'שירה לי גולן'), ('Emma Stone', 'Emma Stone'),
+                           ('בן אל טל', 'בן אל טל'), ("מיכאלה רבינוביץ'", 'מיכאלה רבינוביץ'),
+                           ('עידן (שחר - י', 'עידן שחר')):
+            self.assertEqual(be.clean_student_name(name), want, name)
+
+    def test_the_same_name_reads_the_same_in_both_files(self):
+        # however the cleaner shortens a name, it must shorten it identically on both sides
+        for a, b in (('גיל-עד כהן', 'גיל עד כהן'), ('יואב בר-לב', 'יואב בר לב'),
+                     ('יואב בן-דוד', 'יואב בן דוד'), ("ג'ון סמית", 'ג׳ון סמית'), ('דנה לוי-כהן', 'דנה לוי כהן')):
+            self.assertTrue(be.names_match(be.clean_student_name(a), be.clean_student_name(b)), (a, b))
+            self._same(self._run(a, darush=b), (a, b))
+
+    def test_a_note_is_still_not_a_student(self):
+        for note in ('1.5', '12', '(הערה)', '...', '***', '- - -', '1.', 'ח', 'י"א', '=counta(Y5:Y13)'):
+            self.assertEqual(be.clean_student_name(note), '', note)
+
+    def test_a_slip_in_the_lesson_time(self):
+        for t in ('16:00.', '16:00 ', ' 16:00', '16:00*', '16;00', '16:00-', '16:00:00', '16:00‏',
+                  '16：00', '16:00?', '(16:00)', "16:00'", '16 :00', '16: 00', '4:00', '04:00',
+                  '4:00 PM', '4:00pm', '16:00 - 17:30.'):
+            self._same(self._run(time=t), 'schedule ' + repr(t))
+        for t in ('16:00 ', '16:00:00', '16:00 - 17:30', '16:00-17:30', '16.00', '16,00', '4:00 PM',
+                  '4:00', '16:00.'):
+            self._same(self._run(dtime=t), 'system ' + repr(t))
+
+    def test_an_afternoon_hour_typed_without_the_12(self):
+        # lessons run from the morning to the evening; nobody teaches at four at night
+        self.assertEqual(be.xtime('4:00'), '16:00')
+        self.assertEqual(be.xtime('1:30'), '13:30')
+        self.assertEqual(be.xtime('7:15'), '19:15')
+        self.assertEqual(be.xtime(dt_time(4, 0)), '16:00')
+        self.assertEqual(be.xtime('8:00'), '08:00')
+        self.assertEqual(be.xtime('12:30'), '12:30')
+        self.assertEqual(be.xtime('9:00 PM'), '21:00')
+        self.assertEqual(be.xtime('12:00 PM'), '12:00')
+
+    def test_a_slip_in_the_day_header(self):
+        for day in ('יום ראשון 10.05.2026.', 'יום ראשון, 10.05.2026', 'יום ראשון - 10.05.2026',
+                    'יום ראשון 10.05.2026*', 'יום ראשון 10/5', 'יום ראשון 10.05.26',
+                    'יום ראשון\n10.05.2026', 'יום ראשון 10.05.2026‏', 'יום ראשון (10.05.2026)',
+                    'יום ראשון 10-05-2026', 'יום ראשון 10 .05.2026', 'יום ראשון 10. 05. 2026',
+                    'יום ראשון 10,05,2026', 'ראשון 10.05.2026', '10.05.2026', '10.05.2026 יום ראשון'):
+            self._same(self._run(day=day), repr(day))
+
+    def test_a_slip_in_the_system_date(self):
+        for d in ('10.05.2026.', ' 10.05.2026 ', '10/05/2026', '10.5.2026', '10.05.26', '10-05-2026',
+                  '2026-05-10', '10.05.2026‏'):
+            self._same(self._run(ddate=d), repr(d))
+
+    def test_a_dash_between_two_numbers_is_not_read_as_a_date(self):
+        # sheet names and notes such as "12-17" or "שבוע 3-4" must stay what they are
+        for text in ('12-17', 'שבוע 3-4', '16:00-17:30', '10-12 תלמידים'):
+            self.assertIsNone(be.parse_date(text), text)
 
 
 class TestQA9MovedAndDoubled(unittest.TestCase):

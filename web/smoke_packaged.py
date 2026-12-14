@@ -64,6 +64,8 @@ def main():
 
         result = json.loads(call('demo_json', None, None))
         assert result['ok'], result
+        # the id of the report belongs to the running app, not to the demo data
+        assert isinstance(result['result'].pop('report_id', None), int), 'the report carries no id'
         assert result['result'] == expected, 'the demo week differs from web/demo.json'
         print(f'comparison runs: {len(expected["sessions"])} lessons, identical to web/demo.json')
 
