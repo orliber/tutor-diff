@@ -3192,6 +3192,58 @@ class TestThingsThatUsedToVanish(unittest.TestCase):
                      (None, 'תזכורות - זום', [('S', 'להביא מחשבון', None)])))
         self.assertEqual(res.empty_sessions, [])
 
+    # A single cell in row 3 (where the first time cell normally is), with nothing but a time
+    # cell or nothing at all under it, used to be read as a note and dropped — whatever it was.
+    @staticmethod
+    def _row3(wb, col, text, fill=None):
+        cell = wb.worksheets[0].cell(3, col, text)
+        if fill: _apply_rows(wb.worksheets[0], col, 3, [('S', text, fill)])
+        return wb
+
+    def test_a_lone_row3_cell_coloured_as_attendance_is_a_student_not_a_note(self):
+        for colour in (RED, GREEN):
+            wy = self._row3(_y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'אלון בר')]), (None, 'קרן - זום', [])),
+                            2, 'גיא מור', colour)
+            res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר')])), wy)
+            self.assertEqual([(e['kind'], sorted(e['students'])) for e in res.empty_sessions],
+                             [('timeless_names', ['גיא מור'])])
+            self.assertTrue(res.accounting['balanced'])
+
+    def test_a_lone_coloured_row3_cell_above_a_time_cell_is_kept_too(self):
+        wy = self._row3(_y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'אלון בר')])), 1, 'גיא מור', GREEN)
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר')])), wy)
+        self.assertIn('גיא מור', [n for e in res.empty_sessions for n in e['students']]
+                      + [st['name'] for sx in res.sessions for st in sx['students']])
+
+    def test_a_lone_uncoloured_row3_cell_that_names_a_student_of_that_day_is_said(self):
+        # it stays a note (one uncoloured name must not turn the rest of a lesson into
+        # "to remove"), but it is not passed over in silence
+        wy = self._row3(_y((H1, 'יניב - צורן', [])), 1, 'גיא מור')
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר'), ('S', 'גיא מור')])), wy)
+        self.assertEqual(_gaps(res), [])
+        self.assertEqual([sx['status'] for sx in res.sessions], ['not_compared'])
+        self.assertTrue(any('גיא מור' in n['text'] and 'כהערה' in n['text'] for n in res.notices), res.notices)
+
+    def test_a_coloured_row3_cell_with_a_student_and_an_hour_is_a_student(self):
+        # it used to be taken for the first time cell of the column, and the student was gone
+        wy = self._row3(_y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'אלון בר')]), (None, 'קרן - זום', [])),
+                        2, 'גיא מור השלמה ב 13:15', RED)
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר')])), wy)
+        self.assertTrue(any('גיא מור' in n for e in res.empty_sessions for n in e['students'])
+                        or any('גיא מור' in st['name'] for sx in res.sessions for st in sx['students']), res.empty_sessions)
+
+    def test_a_coloured_to_do_line_in_row3_is_still_a_note(self):
+        wy = self._row3(_y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'אלון בר')])), 1, 'לבדוק מי הפסיד בשבוע שעבר ולשבץ', GREEN)
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר')])), wy)
+        self.assertEqual(res.empty_sessions, [])
+        self.assertEqual(_statuses(res), [('16:00', 'match')])
+
+    def test_a_lone_uncoloured_row3_note_stays_a_silent_note(self):
+        wy = self._row3(_y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'אלון בר')])), 1, 'לא מלמד היום')
+        res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר')])), wy)
+        self.assertEqual(_gaps(res), [])
+        self.assertFalse(any('לא מלמד' in n['text'] for n in res.notices))
+
     def test_not_in_system_note_on_a_student_who_is_in_the_schedule(self):
         res = run(_d((D1, 'יניב כהן', [('T', '16:00'), ('S', 'אלון בר'), ('S', 'בני גור (לא נכנס למערכת)')])),
                   _y((H1, 'יניב - צורן', [('T', '16:00'), ('S', 'אלון בר'), ('S', 'בני גור')])))

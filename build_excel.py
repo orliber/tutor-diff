@@ -1546,7 +1546,12 @@ def compare(wb1, wb2, date_range=None):
                 continue
             r3 = ws.cell(3, col).value
             start = 4
-            if r3 and isinstance(r3, str) and re.search(r'[א-ת]{2,}', r3) and not re.search(r'\d+:\d+', r3):
+            r3_att = cell_attendance(ws.cell(3, col)) in ('הגיע', 'לא הגיע')
+            # Text in row 3 with an hour in it is the first time cell — unless it is a student
+            # coloured as attendance whose cell also says when ("דנה - השלמה ב 13:15"): that
+            # one is read as a student, like the same cell anywhere else in the column.
+            if r3 and isinstance(r3, str) and re.search(r'[א-ת]{2,}', r3) \
+                    and (not re.search(r'\d+:\d+', r3) or (r3_att and not is_time_marker(r3, True))):
                 ft = ''; fs = detect_subject_label(r3)
                 # Row 3 normally holds the first time. Text there that is not a subject
                 # is usually a note — but it can also be the first student of a group
@@ -1557,9 +1562,17 @@ def compare(wb1, wb2, date_range=None):
                 ft = xtime(r3) if r3 else ''
                 fs = detect_subject_label(str(r3)) if r3 else None
             pc = parse_column(ws, col, start, ft, fs, strip_sys_note=True)
+            lone_note = None
             if start == 3 and pc['blocks'] and pc['blocks'][0]['row'] == 3 \
-                    and len(pc['blocks'][0]['students']) == 1:
-                pc['blocks'].pop(0)       # alone above a time cell: a note, as before
+                    and len(pc['blocks'][0]['students']) == 1 \
+                    and not any(a in ('הגיע', 'לא הגיע') and len(re.findall(r'[א-ת]+', n)) <= 4
+                                for n, a in pc['blocks'][0]['students'].items()):
+                # Alone in the row of the first time cell: a note, as before — unless it is
+                # COLOURED as attendance and short enough to be a name (up to four words; a
+                # coloured to-do line is still a note). That one is a student whatever stands
+                # around it; it used to be dropped here with the notes. The text of a note is
+                # kept: if it names a student of that day, the report says so.
+                lone_note = next(iter(pc['blocks'].pop(0)['students']))
             cands, fallback = header_candidates(raw, names)
             yitzua_canons_seen.update(names)
             yitzua_canons_seen.update(cands)
@@ -1574,7 +1587,7 @@ def compare(wb1, wb2, date_range=None):
             columns.append({'sheet': sn, 'col': col, 'raw': raw, 'date': date_obj, 'names': names,
                             'cands': cands, 'fallback': fallback, 'loc': loc, 'live': live,
                             'shared': names if len(names) > 1 else None,
-                            'pc': pc, 'lesson_at': {}, 'lessons': []})
+                            'pc': pc, 'lesson_at': {}, 'lessons': [], 'lone_note': lone_note})
 
     # "The last day filled in the schedule": the last day inside the window on which a
     # tutor MARKED ATTENDANCE for at least one student. A lesson in דרוש תיקון after that
@@ -1744,6 +1757,19 @@ def compare(wb1, wb2, date_range=None):
     for col in columns:
         pc = col['pc']
         real_tutor = any(c in known_canons or first_of(c) in FORMER_TUTORS for c in col['cands'])
+        if col['lone_note'] and not is_junk(col['lone_note']):
+            # It stays a note: one uncoloured name with no time must not become a lesson and
+            # turn the rest of a lesson in דרוש תיקון into "to remove". But when a student of
+            # that name is registered with this tutor that day, it is said.
+            pool = [n for key in darush if key[0] == col['date'] and key[1] in col['cands']
+                    for n in darush[key]]
+            if pair_names([col['lone_note']], pool):
+                notice('data', f"ייצוא שיטס: בעמודה של {col_tutor(col)} בתאריך "
+                               f"{col['date'].strftime('%d.%m.%Y')} ({where(col)}) כתוב "
+                               f"'{col['lone_note']}' בשורה הראשונה, בלי שעה ובלי צבע נוכחות. התא נקרא "
+                               f"כהערה ולא כתלמיד, אך תלמיד בשם הזה רשום באותו יום בדרוש תיקון. אם "
+                               f"התלמיד השתתף, יש להוסיף שעה מעליו ולסמן נוכחות בשיבוץ.",
+                       tutor=col_tutor(col), canon=col['fallback'])
         for bt in pc['bad_times']:
             notice('data', f"ייצוא שיטס: בעמודה של {col_tutor(col)} בתאריך "
                            f"{col['date'].strftime('%d.%m.%Y')} ({where(col, bt['cell'])}) כתוב המספר "
