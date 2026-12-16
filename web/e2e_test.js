@@ -91,14 +91,13 @@ const TYPES = { '.js': 'text/javascript', '.wasm': 'application/wasm', '.html': 
   const page = await (await browser.newContext({ viewport: { width: 1360, height: 900 } })).newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  if (!NATIVE) {
-    // web/ served from disk by intercepting requests: no server process needed
-    await page.route('http://tutor-diff.test/**', (route) => {
-      const file = path.join(ROOT, 'web', decodeURIComponent(new URL(route.request().url()).pathname));
-      if (!file.startsWith(path.join(ROOT, 'web')) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return route.fulfill({ status: 404, body: '' });
-      route.fulfill({ status: 200, contentType: TYPES[path.extname(file)] || 'application/octet-stream', body: fs.readFileSync(file) });
-    });
-  }
+  // web/ served from disk by intercepting requests: no server process needed
+  const serve = (route) => {
+    const file = path.join(ROOT, 'web', decodeURIComponent(new URL(route.request().url()).pathname));
+    if (!file.startsWith(path.join(ROOT, 'web')) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return route.fulfill({ status: 404, body: '' });
+    route.fulfill({ status: 200, contentType: TYPES[path.extname(file)] || 'application/octet-stream', body: fs.readFileSync(file) });
+  };
+  if (!NATIVE) await page.route('http://tutor-diff.test/**', serve);
   await page.goto(url);
   await page.waitForSelector('.engine.ready', { timeout: 150000 });
   ok((await page.textContent('#engine')).includes(NATIVE ? 'במחשב הזה' : 'מוכן'), 'engine is up: ' + (await page.textContent('#engine')).trim());
@@ -480,6 +479,30 @@ const TYPES = { '.js': 'text/javascript', '.wasm': 'application/wasm', '.html': 
   await page.waitForFunction(() => !document.querySelector('#error').hidden, null, { timeout: 30000 });
   ok((await page.textContent('#error')).includes('פגום'), 'broken file gives a readable Hebrew error');
   ok(await page.isVisible('.home') && await lessons() === 0, 'no stale result is left under an error');
+
+  // ── the engine does not start: the screen says at which step and why, and a retry works ──
+  if (!NATIVE && fs.existsSync(path.join(ROOT, 'web', 'py', 'pyodide.js'))) {
+    const p2 = await browser.newPage();
+    let blocked = true;
+    const asked = [];
+    await p2.route('http://tutor-diff.test/**', (route) => {
+      const where = new URL(route.request().url()).pathname;
+      asked.push(where);
+      return blocked && where.startsWith('/py/') ? route.fulfill({ status: 404, body: '' }) : serve(route);
+    });
+    await p2.route('https://cdn.jsdelivr.net/**', (route) => route.abort());          // a network that blocks the CDN
+    await p2.goto(url);
+    await p2.waitForSelector('.engine.error', { timeout: 60000 });
+    const said = await p2.textContent('#error');
+    ok(said.includes('cdn.jsdelivr.net') && said.includes('שלב') && said.includes('חלון פרטי'), 'a blocked download is named on the screen: ' + said.trim().slice(0, 150));
+    blocked = false;
+    asked.length = 0;
+    await p2.click('#engine-retry');
+    await p2.waitForSelector('.engine.ready', { timeout: 150000 });
+    ok(await p2.isHidden('#error'), '"try again" starts the engine once the download gets through');
+    ok(asked.includes('/py/pyodide.asm.wasm') && asked.includes('/engine.json'), 'the runtime comes from the site itself, not from another server');
+    await p2.close();
+  }
   await browser.close();
   if (server) server.kill();
 
