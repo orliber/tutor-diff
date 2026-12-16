@@ -1371,23 +1371,40 @@ async function startNative() {
   for (const ev of ["visibilitychange", "focus", "online"]) window.addEventListener(ev, () => ping().catch(() => {}));
   window.addEventListener("pagehide", () => { try { navigator.sendBeacon("api/bye"); } catch (_) {} });
 }
+/* Where the engine is in its start-up — said on the screen when it fails, so that "it does not
+   load on her computer" can be answered from a screenshot. */
+let engineStage = "";
 async function startPyodide() {
-  let index = PYODIDE_LOCAL;
-  const options = {};
-  try {
-    await loadScript(index + "pyodide.js");
-    // the local copy keeps the standard library as base64 in JSON (a host of artifacts serves no .zip)
-    const lib = await fetch(index + "python_stdlib.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    if (lib && lib.zip_base64) options.stdLibURL = URL.createObjectURL(new Blob([fromBase64(lib.zip_base64)], { type: "application/zip" }));
-  } catch (_) {
-    // A Claude artifact may fetch only its own files, so without a runtime beside the page there is no engine there.
-    if (inArtifact) return false;
-    index = PYODIDE_CDN; await loadScript(index + "pyodide.js");
+  // The runtime beside the page first (the site ships it, so nothing depends on another server);
+  // the public CDN only when it is not there. A Claude artifact may fetch only its own files.
+  const sources = inArtifact ? [PYODIDE_LOCAL] : [PYODIDE_LOCAL, PYODIDE_CDN];
+  let py = null, last = null;
+  for (const index of sources) {
+    const from = index === PYODIDE_LOCAL ? "מהאתר" : "מ-" + new URL(index).host;
+    try {
+      const options = {};
+      engineStage = `הורדת סביבת ההרצה ${from}`;
+      await loadScript(index + "pyodide.js");
+      if (index === PYODIDE_LOCAL) {
+        // the local copy keeps the standard library as base64 in JSON (a host of artifacts serves no .zip)
+        const lib = await fetch(index + "python_stdlib.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        if (lib && lib.zip_base64) options.stdLibURL = URL.createObjectURL(new Blob([fromBase64(lib.zip_base64)], { type: "application/zip" }));
+      }
+      engineStage = `הפעלת סביבת ההרצה ${from}`;
+      py = await within(loadPyodide({ indexURL: index, ...options }), 120000, "הפעלת סביבת ההרצה");
+      break;
+    } catch (err) { last = err; console.warn(engineStage, err); }
   }
-  const json = (name) => fetch(name).then((r) => { if (!r.ok) throw new Error(name + ": " + r.status); return r.json(); });
-  const [py, libs, bundle] = await within(Promise.all([
-    loadPyodide({ indexURL: index, ...options }), json("pylibs.json"), json("engine.json"),
-  ]), 120000, "טעינת המנוע");
+  if (!py) {
+    if (inArtifact) return false;
+    throw last;
+  }
+  engineStage = "הורדת לוגיקת ההשוואה";
+  // no-cache: always ask the server whether the file changed — a page of one version must never
+  // run with the logic of another that the browser kept
+  const json = (name) => fetch(name, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(name + ": " + r.status); return r.json(); });
+  const [libs, bundle] = await within(Promise.all([json("pylibs.json"), json("engine.json")]), 60000, "הורדת לוגיקת ההשוואה");
+  engineStage = "טעינת לוגיקת ההשוואה";
   const root = "/app";
   for (const part of [libs.files, bundle.app])
     for (const [rel, text] of Object.entries(part)) {
@@ -1399,6 +1416,16 @@ async function startPyodide() {
   call = pyodideCall(py, py.pyimport("web_api"));
   return true;
 }
+// what to tell a person whose engine did not start: the likely cause in plain words, then the detail
+function engineFailure(err) {
+  const detail = String(err && err.message || err).split("\n").filter(Boolean).slice(-1)[0] || "";
+  let why = "רעננו את הדף כדי לנסות שוב; אם זה חוזר, בדקו את החיבור לאינטרנט.";
+  if (typeof WebAssembly !== "object") why = "הדפדפן הזה חוסם WebAssembly, שהכלי צריך כדי לרוץ. נסו דפדפן אחר (Chrome או Safari מעודכן), או בטלו את ההגדרה שחוסמת אותו.";
+  else if (!navigator.onLine) why = "נראה שאין חיבור לאינטרנט. התחברו ולחצו ״ניסיון נוסף״.";
+  else if (/לא ניתן לטעון|לא הגיב בזמן|Failed to fetch|NetworkError|Load failed/.test(detail))
+    why = "הדפדפן לא הצליח להוריד חלק מהכלי. לעיתים תוסף חוסם או סינון רשת עוצרים את ההורדה: נסו חלון פרטי, רשת אחרת או דפדפן אחר.";
+  return `מנוע ההשוואה לא נטען. ${why} (שלב: ${engineStage || "התחלה"}; פרטים: ${detail.slice(0, 160) || "לא ידוע"})`;
+}
 async function initEngine() {
   try {
     if (NATIVE) await startNative();
@@ -1408,15 +1435,20 @@ async function initEngine() {
       return;
     }
     const saved = store("td:roster");
-    if (saved && saved.math && saved.eng) await call("set_roster_json", JSON.stringify(saved));
+    engineStage = "טעינת רשימת המתרגלים";
+    // a saved roster that the engine cannot take must not keep the whole tool from starting
+    if (saved && saved.math && saved.eng) {
+      try { await call("set_roster_json", JSON.stringify(saved)); }
+      catch (err) { console.warn(err); await call("reset_roster"); toast("רשימת המתרגלים השמורה לא נטענה; נטענה רשימת ברירת המחדל."); }
+    }
     S.roster = JSON.parse(await call("get_roster_json"));
+    engineStage = "";
     setEngine("ready", NATIVE ? "המנוע רץ במחשב הזה" : "מנוע ההשוואה מוכן");
     if (S.demo && S.result) await analyze();        // the demo was drawn from demo.json: load it into the engine too, for the Excel
   } catch (err) {
     console.error(err);
     setEngine("error", "מנוע ההשוואה לא נטען");
-    showError(NATIVE ? "האפליקציה במחשב אינה עונה. הפעילו אותה מחדש ורעננו את הדף."
-      : "מנוע ההשוואה לא נטען. רעננו את הדף כדי לנסות שוב; אם זה חוזר, בדקו את החיבור לאינטרנט.");
+    showError(NATIVE ? "האפליקציה במחשב אינה עונה. הפעילו אותה מחדש ורעננו את הדף." : engineFailure(err));
   }
 }
 

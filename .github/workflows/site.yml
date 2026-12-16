@@ -42,10 +42,18 @@ jobs:
       - name: Stamp the version
         run: python3 web/stamp_version.py "$(git log -1 --format=%cd --date=format:%Y.%m.%d)-$(git rev-parse --short HEAD)"
 
+      # The Python runtime the page runs in (Pyodide, a fixed version, each file checked against
+      # its pinned sha256) is published WITH the site. A visitor's browser then loads everything
+      # from this one address: a network or an extension that blocks the public CDN cannot keep
+      # the tool from starting. The page still falls back to the CDN if the copy is missing.
+      - name: Fetch the browser runtime
+        run: python3 -c "import sys; sys.path.insert(0, 'web'); import build_web; build_web.fetch_runtime()"
+
       - name: Collect the site
         run: |
-          mkdir _site
+          mkdir -p _site/py
           cp web/index.html web/demo.json web/engine.json web/pylibs.json _site/
+          cp web/py/pyodide.js web/py/pyodide.asm.js web/py/pyodide.asm.wasm web/py/pyodide-lock.json web/py/python_stdlib.json _site/py/
           touch _site/.nojekyll
 
       - uses: actions/configure-pages@v5
